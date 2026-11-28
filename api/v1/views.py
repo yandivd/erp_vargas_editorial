@@ -31,7 +31,11 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from clientes.models import Cliente, Lead, TarjetaFidelidad
-from clientes.services import ServicioFidelidad, ServicioLeads
+from clientes.services import (
+    ServicioFidelidad,
+    ServicioLeads,
+    distribucion_clientes_occidente,
+)
 from core.api import obtener_dashboard_data
 from core.api_utils import payload_paginacion
 from core.busqueda import expresion_busqueda, normalizar_busqueda
@@ -2244,6 +2248,10 @@ class ClienteViewSetV1(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         cliente = serializer.save()
         return Response({'ok': True, 'data': ClienteListV1Serializer(cliente).data})
+
+    @action(detail=False, methods=['get'], url_path='mapa-distribucion')
+    def mapa_distribucion(self, request):
+        return Response(distribucion_clientes_occidente())
 
     @action(detail=True, methods=['post'], url_path='ajustar-fidelidad')
     def ajustar_fidelidad(self, request, pk=None):

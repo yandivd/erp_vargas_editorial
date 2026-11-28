@@ -38,6 +38,7 @@ import type {
   TiempoEstado,
   TipoCliente,
   TopLibro,
+  VentaMensual,
 } from "@/lib/dashboard";
 import { money } from "@/lib/format";
 
@@ -65,6 +66,13 @@ function EmptyChart({ message = "Sin datos" }: { message?: string }) {
 }
 
 function tooltipMoney(value: unknown) {
+  return money(Number(value ?? 0));
+}
+
+function tooltipVentasMensuales(value: unknown, name: unknown) {
+  if (name === "Pedidos") {
+    return Number(value ?? 0);
+  }
   return money(Number(value ?? 0));
 }
 
@@ -221,6 +229,56 @@ export function TrendChart({ data }: { data: TendenciaMes[] }) {
           dot={false}
         />
       </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function VentasMensualesChart({ data }: { data: VentaMensual[] }) {
+  if (!data.length) {
+    return <EmptyChart message="Sin ventas en el período seleccionado" />;
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+        <XAxis dataKey="mes" tick={axisTick} />
+        <YAxis
+          yAxisId="dinero"
+          tick={axisTick}
+          width={70}
+          tickFormatter={(value) => money(Number(value))}
+        />
+        <YAxis
+          yAxisId="pedidos"
+          orientation="right"
+          tick={axisTick}
+          width={40}
+          allowDecimals={false}
+        />
+        <Tooltip formatter={tooltipVentasMensuales} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        <Line
+          yAxisId="pedidos"
+          type="monotone"
+          dataKey="pedidos"
+          name="Pedidos"
+          stroke="#3b82f6"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 4 }}
+        />
+        <Line
+          yAxisId="dinero"
+          type="monotone"
+          dataKey="dinero"
+          name="Dinero (CUP)"
+          stroke="#10b981"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 4 }}
+        />
+      </LineChart>
     </ResponsiveContainer>
   );
 }

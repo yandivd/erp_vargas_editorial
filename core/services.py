@@ -1053,6 +1053,21 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
             'gastos': round(promedio_gastos * (1 + 0.03 * i), 2),
         })
 
+    ventas_mensuales_data = [
+        {
+            'mes': fila['mes'].strftime('%b %Y'),
+            'pedidos': fila['total_pedidos'],
+            'dinero': round(float(fila['ingreso_total'] or 0), 2),
+        }
+        for fila in (
+            pedidos.annotate(mes=TruncMonth('fecha_pedido'))
+            .values('mes')
+            .annotate(total_pedidos=Count('id'), ingreso_total=Sum('precio_venta'))
+            .order_by('mes')
+        )
+        if fila['mes']
+    ]
+
     ingresos_vs_gastos_data = [
         {
             'mes': t['mes'],
@@ -1474,6 +1489,7 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
         'categorias_gastos': categorias_gastos_data,
         'costo_unitario': costo_unitario,
         'tendencia': tendencia_data,
+        'ventas_mensuales': ventas_mensuales_data,
         'ingresos_vs_gastos': ingresos_vs_gastos_data,
         'flujo_dinero_real': flujo_dinero_real_data,
         'tendencia_mensual': tendencia_mensual_data,
@@ -1522,7 +1538,7 @@ def dashboard_produccion(desde=None, hasta=None):
             total_clientes=Count('cliente', distinct=True),
             total_ventas=Sum('precio_venta'),
         )
-        .order_by('-total_pedidos')[:30]
+        .order_by('-total_pedidos')[:10]
     )
     ranking_data = [
         {
@@ -1534,27 +1550,6 @@ def dashboard_produccion(desde=None, hasta=None):
             'ventas': float(l['total_ventas'] or 0),
         }
         for l in ranking
-    ]
-
-    recientes = (
-        pedidos.values('libro', 'libro__titulo', 'libro__autor')
-        .annotate(
-            fecha_reciente=Max('fecha_pedido'),
-            total_pedidos=Count('id'),
-            total_clientes=Count('cliente', distinct=True),
-        )
-        .order_by('-fecha_reciente')[:10]
-    )
-    recientes_data = [
-        {
-            'id': l['libro'],
-            'titulo': l['libro__titulo'],
-            'autor': l['libro__autor'] or '',
-            'fecha': l['fecha_reciente'].strftime('%d/%m/%Y') if l['fecha_reciente'] else '—',
-            'pedidos': l['total_pedidos'],
-            'clientes': l['total_clientes'],
-        }
-        for l in recientes
     ]
 
     comportamiento_pedidos = {
@@ -1779,7 +1774,6 @@ def dashboard_produccion(desde=None, hasta=None):
         },
         'top10_data': top10_data,
         'ranking_data': ranking_data,
-        'recientes_data': recientes_data,
         'comportamiento_pedidos_mes': comportamiento_data,
         'tiempos_por_estado': tiempos_data,
         'pedidos_estancados_data': pedidos_estancados_data,

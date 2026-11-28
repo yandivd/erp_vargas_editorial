@@ -105,6 +105,12 @@ export type TendenciaMes = {
   gastos: number;
 };
 
+export type VentaMensual = {
+  mes: string;
+  pedidos: number;
+  dinero: number;
+};
+
 export type ProyeccionMes = {
   mes: string;
   ingresos: number;
@@ -190,6 +196,7 @@ export type DashboardResumen = {
   categorias_gastos: DesgloseIngreso[];
   costo_unitario: CostoUnitario[];
   tendencia: TendenciaMes[];
+  ventas_mensuales: VentaMensual[];
   ingresos_vs_gastos: IngresoGastoMes[];
   flujo_dinero_real: FlujoDineroMes[];
   tendencia_mensual: TendenciaMensual[];
@@ -229,15 +236,6 @@ export type RankingLibro = {
   ventas: number;
 };
 
-export type LibroReciente = {
-  id: number;
-  titulo: string;
-  autor: string;
-  fecha: string;
-  pedidos: number;
-  clientes: number;
-};
-
 export type PedidosMesSerie = {
   label: string;
   data: number[];
@@ -273,7 +271,6 @@ export type DashboardProduccion = {
   kpis: ProduccionKpis;
   top10_data: TopLibro[];
   ranking_data: RankingLibro[];
-  recientes_data: LibroReciente[];
   comportamiento_pedidos_mes: ComportamientoPedidoMes[];
   tiempos_por_estado: TiempoEstado[];
   pedidos_estancados_data: PedidoEstancado[];

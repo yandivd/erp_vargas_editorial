@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -260,3 +262,161 @@ class ServicioLeads:
             fecha_creacion__lt=limite,
         )
         return qs.update(estado=Lead.ESTADO_PERDIDO, fecha_actualizacion=timezone.now())
+
+
+PROVINCIAS_OCCIDENTE = (
+    'Artemisa',
+    'La Habana',
+    'Mayabeque',
+    'Matanzas',
+    'Pinar del Río',
+)
+
+MUNICIPIOS_OCCIDENTE = {
+    'Artemisa': (
+        'Alquízar',
+        'Artemisa',
+        'Bahía Honda',
+        'Bauta',
+        'Caimito',
+        'Candelaria',
+        'Guanajay',
+        'Güira de Melena',
+        'Mariel',
+        'San Antonio de los Baños',
+        'San Cristóbal',
+    ),
+    'La Habana': (
+        'Arroyo Naranjo',
+        'Boyeros',
+        'Centro Habana',
+        'Cerro',
+        'Cotorro',
+        'Diez de Octubre',
+        'Guanabacoa',
+        'Habana del Este',
+        'La Habana Vieja',
+        'La Lisa',
+        'Marianao',
+        'Playa',
+        'Plaza de la Revolución',
+        'Regla',
+        'San Miguel del Padrón',
+    ),
+    'Mayabeque': (
+        'Batabanó',
+        'Bejucal',
+        'Güines',
+        'Jaruco',
+        'Madruga',
+        'Melena del Sur',
+        'Nueva Paz',
+        'Quivicán',
+        'San José de las Lajas',
+        'San Nicolás',
+        'Santa Cruz del Norte',
+    ),
+    'Matanzas': (
+        'Calimete',
+        'Cienaga de Zapata',
+        'Colón',
+        'Cárdenas',
+        'Jagüey Grande',
+        'Jovellanos',
+        'Limonar',
+        'Los Arabos',
+        'Martí',
+        'Matanzas',
+        'Pedro Betancourt',
+        'Perico',
+        'Unión de Reyes',
+    ),
+    'Pinar del Río': (
+        'Consolación del Sur',
+        'Guane',
+        'La Palma',
+        'Los Palacios',
+        'Mantua',
+        'Minas de Matahambre',
+        'Pinar del Río',
+        'San Juan y Martínez',
+        'San Luis',
+        'Sandino',
+        'Viñales',
+    ),
+}
+
+
+def _clave_ubicacion(valor):
+    texto = unicodedata.normalize('NFKD', str(valor or ''))
+    texto = ''.join(caracter for caracter in texto if not unicodedata.combining(caracter))
+    texto = re.sub(r'[^a-z0-9]+', ' ', texto.lower())
+    return ' '.join(texto.split())
+
+
+_PROVINCIAS_NORMALIZADAS = {
+    _clave_ubicacion(provincia): provincia for provincia in PROVINCIAS_OCCIDENTE
+}
+_PROVINCIAS_NORMALIZADAS.update({
+    'ciudad de la habana': 'La Habana',
+    'habana': 'La Habana',
+    'pinar del rio': 'Pinar del Río',
+})
+
+_MUNICIPIOS_NORMALIZADOS = {}
+for _provincia, _municipios in MUNICIPIOS_OCCIDENTE.items():
+    for _municipio in _municipios:
+        _MUNICIPIOS_NORMALIZADOS[_clave_ubicacion(_municipio)] = (_provincia, _municipio)
+
+_MUNICIPIOS_NORMALIZADOS.update({
+    'habana vieja': ('La Habana', 'La Habana Vieja'),
+    'plaza': ('La Habana', 'Plaza de la Revolución'),
+    'diez de octubre': ('La Habana', 'Diez de Octubre'),
+    '10 de octubre': ('La Habana', 'Diez de Octubre'),
+    'cienaga de zapata': ('Matanzas', 'Cienaga de Zapata'),
+    'ciénaga de zapata': ('Matanzas', 'Cienaga de Zapata'),
+    'consolacion del sur': ('Pinar del Río', 'Consolación del Sur'),
+})
+
+
+def _municipio_en_texto(texto):
+    normalizado = _clave_ubicacion(texto)
+    if not normalizado:
+        return None
+    claves = sorted(_MUNICIPIOS_NORMALIZADOS, key=len, reverse=True)
+    for clave in claves:
+        if re.search(r'(?<!\w)' + re.escape(clave) + r'(?!\w)', normalizado):
+            return _MUNICIPIOS_NORMALIZADOS[clave]
+    return None
+
+
+def distribucion_clientes_occidente():
+    totales = {}
+    clientes = Cliente.objects.all().only('provincia', 'municipio', 'direccion', 'notas')
+    for cliente in clientes:
+        provincia_declarada = _PROVINCIAS_NORMALIZADAS.get(
+            _clave_ubicacion(cliente.provincia), ''
+        )
+        ubicacion = _MUNICIPIOS_NORMALIZADOS.get(
+            _clave_ubicacion(cliente.municipio)
+        )
+        if ubicacion:
+            provincia, municipio = ubicacion
+            if provincia_declarada in PROVINCIAS_OCCIDENTE:
+                provincia = provincia_declarada
+        else:
+            ubicacion = _municipio_en_texto(
+                ' '.join((cliente.direccion or '', cliente.notas or ''))
+            )
+            if not ubicacion:
+                continue
+            provincia, municipio = ubicacion
+        if provincia not in PROVINCIAS_OCCIDENTE or not municipio:
+            continue
+        clave = (provincia, municipio)
+        totales[clave] = totales.get(clave, 0) + 1
+
+    return [
+        {'provincia': provincia, 'municipio': municipio, 'total': total}
+        for (provincia, municipio), total in sorted(totales.items())
+    ]
