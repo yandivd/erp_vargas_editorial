@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { Sparkles, Target } from "lucide-react";
 import type { ReactNode } from "react";
+import { money } from "@/lib/format";
 
 const kpiTones = {
   emerald: "#10b981",
@@ -59,6 +61,79 @@ export function KpiCard({
     <div className={className} style={style}>
       {content}
     </div>
+  );
+}
+
+const META_DINERO_PROYECTADO = 1_000_000;
+
+export function ProjectedMoneyCard({
+  valor,
+}: {
+  valor: number;
+}) {
+  const positivo = (valor ?? 0) >= 0;
+  const progreso = Math.min(100, Math.max(0, ((valor ?? 0) / META_DINERO_PROYECTADO) * 100));
+  const restante = Math.max(0, META_DINERO_PROYECTADO - (valor ?? 0));
+
+  return (
+    <section className="relative mb-4 overflow-hidden rounded-2xl border border-brand-dark/30 bg-gradient-to-br from-brand-dark via-[#16357a] to-brand p-5 text-white shadow-[0_16px_30px_-12px_rgba(30,58,138,0.55)] md:p-6">
+      <div className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
+      <div className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-cyan-300/10 blur-3xl" />
+      <div className="relative grid gap-5 md:grid-cols-[1.2fr_1fr] md:items-center">
+        <div>
+          <div className="flex items-center gap-2 text-[0.7rem] font-bold uppercase tracking-[1.6px] text-blue-100">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            Escenario sin nuevos pedidos
+          </div>
+          <div className="mt-1 text-[1rem] font-bold text-white/90">Dinero proyectado</div>
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div
+              className={`text-[2.2rem] font-black leading-none tracking-tight md:text-[3rem] ${
+                positivo ? "text-white" : "text-red-100"
+              }`}
+            >
+              {money(valor)}
+            </div>
+            <span className="mb-1 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[0.62rem] font-bold uppercase tracking-wide">
+              {positivo ? "Favorable" : "En déficit"}
+            </span>
+          </div>
+          <p className="mt-3 max-w-xl text-[0.78rem] leading-relaxed text-blue-100/80">
+            Efectivo que quedaría si no tomaras más pedidos: cobras lo pendiente y pagas los
+            servicios ya debidos y los que vendrán.
+          </p>
+        </div>
+        <div className="rounded-xl border border-white/20 bg-white/10 p-4 backdrop-blur-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[0.68rem] font-bold uppercase tracking-wide text-blue-100">
+              <Target className="h-4 w-4" aria-hidden="true" />
+              Meta
+            </div>
+            <div className="text-[0.85rem] font-extrabold text-white">
+              {money(META_DINERO_PROYECTADO)}
+            </div>
+          </div>
+          <div className="mt-4 flex h-3.5 overflow-hidden rounded-full bg-white/15">
+            <div
+              className="bg-gradient-to-r from-sky-300 via-cyan-200 to-emerald-300 transition-[width] duration-700"
+              style={{ width: `${progreso}%` }}
+            />
+          </div>
+          <div className="mt-2 flex items-center justify-between text-[0.68rem] text-blue-100/80">
+            <span>{progreso.toFixed(1)}% completado</span>
+            <span>{restante > 0 ? `Faltan ${money(restante)}` : "Meta alcanzada"}</span>
+          </div>
+          <div className="mt-3 flex items-center justify-between border-t border-white/15 pt-3">
+            <span className="text-[0.68rem] font-bold uppercase tracking-wide text-blue-100">
+              Progreso de tu dinero proyectado
+            </span>
+            <span className="text-[1.05rem] font-black text-white">
+              {progreso.toFixed(1)}%
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

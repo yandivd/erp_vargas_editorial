@@ -1,5 +1,6 @@
 export type DashboardTab =
   | "resumen"
+  | "finanzas"
   | "produccion"
   | "clientes"
   | "fidelidad"
@@ -320,6 +321,42 @@ export type DashboardClientes = {
   clientes_riesgo_lista: ClienteResumen[];
 };
 
+export type LiquidezReal = {
+  origen: "arqueo" | "sistema";
+  saldo_cup: number;
+  efectivo_cup: number;
+  transferencia_cup: number;
+  saldo_usd: number;
+  usd_equiv_cup: number;
+  total_cup: number;
+  saldo_sistema_cup: number;
+  saldo_sistema_usd: number;
+  diferencia_cup: number;
+  fecha_ultimo_arqueo: string | null;
+};
+
+export type FinanzasKpis = {
+  total_ingresos: number;
+  total_gastos: number;
+  utilidades: number;
+  margen_ganancia: number;
+  total_recaudado_ventas: number;
+  ganancia_promedio_pedido: number;
+  pendientes_por_cobrar: number;
+  pasivos: number;
+  dinero_proyectado: number;
+  efectivo_arqueo: number;
+  liquidez_estado: "perfecta" | "comprometida" | "riesgo";
+  liquidez_mensaje: string;
+};
+
+export type DashboardFinanzas = {
+  meta?: DashboardMeta;
+  kpis: FinanzasKpis;
+  tendencia_mensual: TendenciaMensual[];
+  liquidez_real: LiquidezReal;
+};
+
 export type FidelidadKpis = {
   total_clientes: number;
   tarjetas_total: number;
@@ -430,6 +467,7 @@ export type DashboardLeads = {
 
 export type DashboardData =
   | DashboardResumen
+  | DashboardFinanzas
   | DashboardProduccion
   | DashboardClientes
   | DashboardFidelidad
@@ -437,6 +475,7 @@ export type DashboardData =
 
 export const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
   { id: "resumen", label: "Resumen" },
+  { id: "finanzas", label: "Finanzas" },
   { id: "produccion", label: "Producción" },
   { id: "clientes", label: "Clientes" },
   { id: "fidelidad", label: "Fidelidad" },
@@ -446,6 +485,7 @@ export const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
 export function isDashboardTab(value: string | undefined): value is DashboardTab {
   return (
     value === "resumen" ||
+    value === "finanzas" ||
     value === "produccion" ||
     value === "clientes" ||
     value === "fidelidad" ||

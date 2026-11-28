@@ -3,6 +3,7 @@ import type { DashboardTab } from "@/lib/dashboard";
 
 const labels: Record<DashboardTab, string> = {
   resumen: "Resumen",
+  finanzas: "Finanzas",
   produccion: "Producción",
   clientes: "Clientes",
   fidelidad: "Fidelidad",

@@ -514,6 +514,49 @@ def pasivos_operativos():
     }
 
 
+def deuda_proveedores_detalle():
+    activos = pedidos_activos()
+    impagos_qs = ServicioExterno.objects.filter(
+        pedido__in=activos,
+        estado__in=['SOLICITADO', 'RECIBIDO'],
+    )
+    servicios_impagos = impagos_qs.aggregate(t=Sum('monto'))['t'] or Decimal('0')
+
+    def pedidos_con_servicio(tipo):
+        return impagos_qs.filter(tipo=tipo).values('pedido_id')
+
+    cantidad_caratula = (
+        Pedido.objects.filter(estado__nombre__in=ESTADOS_ANTES_CARATULA)
+        .exclude(pk__in=pedidos_con_servicio('PORTADA'))
+        .count()
+    )
+    cantidad_encuadernado = (
+        Pedido.objects.filter(estado__nombre__in=ESTADOS_ANTES_ENCUADERNADO)
+        .exclude(pk__in=pedidos_con_servicio('ENCUADERNADO'))
+        .count()
+    )
+    cantidad_cantos = (
+        Pedido.objects.filter(
+            estado__nombre__in=ESTADOS_ANTES_CANTOS,
+            lleva_cantos_tintados=True,
+        )
+        .exclude(pk__in=pedidos_con_servicio('CANTOS_PINTADOS'))
+        .count()
+    )
+    proyectado_caratula = Decimal(cantidad_caratula) * Decimal('1080')
+    proyectado_encuadernado = Decimal(cantidad_encuadernado) * Decimal('480')
+    proyectado_cantos = Decimal(cantidad_cantos) * Decimal('2500')
+    proyectado = proyectado_caratula + proyectado_encuadernado + proyectado_cantos
+    return {
+        'servicios_impagos': servicios_impagos,
+        'proyectado_caratula': proyectado_caratula,
+        'proyectado_encuadernado': proyectado_encuadernado,
+        'proyectado_cantos': proyectado_cantos,
+        'proyectado': proyectado,
+        'total': servicios_impagos + proyectado,
+    }
+
+
 def _sumar(qs, tipo, excluir=None):
     consulta = qs.filter(tipo=tipo)
     if excluir is not None:
@@ -697,20 +740,25 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
         pedidos.filter(estado__nombre='Entregado').select_related('libro', 'estado')
     )
     ingresos_entregados = sum(
-        (Decimal(str(pedido.precio_venta or 0)) for pedido in pedidos_entregados),
-        Decimal('0'),
+        (
+            Decimal(str(pedido.precio_venta or 0))
+            - Decimal(str(pedido.descuento_aplicado or 0))
+            - Decimal(str(pedido.bono_fidelidad_aplicado or 0))
+        )
+        for pedido in pedidos_entregados
     )
-    anticipos_total = Decimal(
-        str(pedidos.aggregate(t=Sum('anticipo_recibido'))['t'] or 0)
+    anticipos_entregados = sum(
+        (Decimal(str(pedido.anticipo_recibido or 0)) for pedido in pedidos_entregados),
+        Decimal('0'),
     )
     saldo_entregados = sum(
         (
-            Decimal(str(pedido.precio_venta))
+            Decimal(str(pedido.precio_venta or 0))
             - Decimal(str(pedido.anticipo_recibido or 0))
         )
         for pedido in pedidos_entregados
     )
-    total_recaudado_ventas = anticipos_total + saldo_entregados
+    total_recaudado_ventas = anticipos_entregados + saldo_entregados
 
     ids_entregados = {pedido.id for pedido in pedidos_entregados}
     costo_produccion_entregados = Decimal('0')
@@ -730,10 +778,13 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
             )
         )
         precio_venta = Decimal(str(pedido.precio_venta or 0))
-        contribucion_periodo += precio_venta - costo
+        descuento = Decimal(str(pedido.descuento_aplicado or 0))
+        bono = Decimal(str(pedido.bono_fidelidad_aplicado or 0))
+        ingreso_neto = precio_venta - descuento - bono
+        contribucion_periodo += ingreso_neto - costo
         if pedido.id in ids_entregados:
             costo_produccion_entregados += costo
-            ganancia_entregados += precio_venta - costo
+            ganancia_entregados += ingreso_neto - costo
 
         precio_libro = (
             Decimal(str(pedido.libro.precio_cup_referencia or 0))
@@ -747,7 +798,7 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
         else:
             categoria = 'Premium'
         rango = precio_libro_rangos[categoria]
-        rango['total'] += precio_venta
+        rango['total'] += ingreso_neto
         rango['cantidad'] += 1
         rango['precio_libro'] += precio_libro
 
@@ -1290,26 +1341,11 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
         .aggregate(t=Sum('saldo_pendiente'))['t']
         or Decimal('0')
     )
-    cantidad_caratula = Pedido.objects.filter(
-        estado__nombre__in=ESTADOS_ANTES_CARATULA
-    ).count()
-    cantidad_encuadernado = Pedido.objects.filter(
-        estado__nombre__in=ESTADOS_ANTES_ENCUADERNADO
-    ).count()
-    cantidad_cantos = Pedido.objects.filter(
-        estado__nombre__in=ESTADOS_ANTES_CANTOS,
-        lleva_cantos_tintados=True,
-    ).count()
-    deuda_caratula = cantidad_caratula * 1080
-    deuda_encuadernado = cantidad_encuadernado * 480
-    deuda_cantos = cantidad_cantos * 2500
-    deudas_proveedores_proyectadas = (
-        deuda_caratula + deuda_encuadernado + deuda_cantos
-    )
+    deuda_proveedores = deuda_proveedores_detalle()
     dinero_proyectado = (
         Decimal(str(monedas['equivalente']['saldo_caja_cup']))
         + deuda_clientes
-        - Decimal(str(deudas_proveedores_proyectadas))
+        - deuda_proveedores['total']
     )
 
     atrasados = Pedido.objects.filter(
@@ -1428,7 +1464,7 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
             'referencia_corte': REFERENCIA_CORTE_FINANCIERO,
             'tasa_cambio': float(tasa),
             'advertencia_tasa': advertencia,
-            'formula_ganancia': f'sum(precio_venta - costo_total) / pedidos Entregados {periodo_ganancia}',
+            'formula_ganancia': f'sum((precio_venta - descuento_aplicado - bono_fidelidad_aplicado) - costo_total_costeador) / pedidos Entregados {periodo_ganancia}',
             'formula_punto_equilibrio': '(gastos_operativos + sueldo_dueno) / margen_contribucion',
         },
         'kpis': kpis,
@@ -1757,6 +1793,257 @@ def dashboard_produccion(desde=None, hasta=None):
                 for titulo in series
             ],
         },
+    }
+
+
+def dashboard_finanzas(desde=None, hasta=None, incluir_historial=False):
+    hoy = timezone.localdate()
+    tasa, advertencia = tasa_cambio()
+    consumos = consumos_inventario(desde, hasta, incluir_historial=incluir_historial)
+    costo_consumo_cup = (
+        consumos.aggregate(t=Sum('costo_total'))['t'] or Decimal('0')
+    )
+    anticipos_dif = anticipos_reconocidos(
+        desde, hasta, incluir_historial=incluir_historial
+    )
+    anticipos_dif_cup = (
+        anticipos_dif.filter(moneda='CUP').aggregate(t=Sum('monto'))['t']
+        or Decimal('0')
+    )
+    anticipos_dif_usd = (
+        anticipos_dif.filter(moneda='USD').aggregate(t=Sum('monto'))['t']
+        or Decimal('0')
+    )
+    monedas = resumen_monedas(
+        desde,
+        hasta,
+        costo_consumo_cup,
+        anticipos_dif_cup,
+        anticipos_dif_usd,
+        incluir_historial,
+    )
+    ingresos = Decimal(str(monedas['equivalente']['ingresos_cup']))
+    gastos = Decimal(str(monedas['equivalente']['gastos_cup']))
+    utilidades = ingresos - gastos
+    margen_ganancia = (
+        utilidades / ingresos * 100 if ingresos > 0 else Decimal('0')
+    )
+    pedidos_entregados = list(
+        pedidos_financieros(
+            desde, hasta, incluir_historial=incluir_historial
+        ).filter(estado__nombre='Entregado').select_related('libro', 'estado')
+    )
+    parametros = _parametros_para_costeador()
+    total_recaudado_ventas = Decimal('0')
+    ganancia_entregados = Decimal('0')
+    for pedido in pedidos_entregados:
+        precio_venta = Decimal(str(pedido.precio_venta or 0))
+        descuento = Decimal(str(pedido.descuento_aplicado or 0))
+        bono = Decimal(str(pedido.bono_fidelidad_aplicado or 0))
+        ingreso_neto = precio_venta - descuento - bono
+        costo = Decimal(
+            str(
+                CosteadorPedido(
+                    pedido, tasa_cambio=tasa, parametros=parametros
+                ).calcular()['costo_total']
+            )
+        )
+        total_recaudado_ventas += precio_venta
+        ganancia_entregados += ingreso_neto - costo
+    ganancia_promedio_pedido = (
+        ganancia_entregados / len(pedidos_entregados)
+        if pedidos_entregados
+        else Decimal('0')
+    )
+    pendientes_por_cobrar = (
+        pedidos_activos()
+        .filter(saldo_pendiente__gt=0)
+        .aggregate(t=Sum('saldo_pendiente'))['t']
+        or Decimal('0')
+    )
+    deuda_proveedores = deuda_proveedores_detalle()
+    pasivos = deuda_proveedores['total']
+
+    arqueo = ultimo_arqueo()
+    transferencia_arqueo = (
+        Decimal(str(arqueo.transferencia or 0)) if arqueo else Decimal('0')
+    )
+    efectivo_arqueo = (
+        max(Decimal('0'), Decimal(str(arqueo.efectivo_real or 0)) - transferencia_arqueo)
+        if arqueo
+        else Decimal('0')
+    )
+    saldo_sistema_cup = Decimal(str(monedas['CUP']['saldo_caja']))
+    saldo_sistema_usd = Decimal(str(monedas['USD']['saldo_caja']))
+    if arqueo:
+        saldo_cup_real = Decimal(str(arqueo.efectivo_real or 0))
+        efectivo_cup_real = max(Decimal('0'), saldo_cup_real - transferencia_arqueo)
+        saldo_usd_real = Decimal(str(arqueo.efectivo_real_usd or 0))
+        origen_liquidez = 'arqueo'
+        fecha_ultimo_arqueo = timezone.localtime(arqueo.fecha).isoformat()
+    else:
+        saldo_cup_real = saldo_sistema_cup
+        efectivo_cup_real = saldo_sistema_cup
+        saldo_usd_real = saldo_sistema_usd
+        origen_liquidez = 'sistema'
+        fecha_ultimo_arqueo = None
+    usd_equiv_cup_real = convertir_usd_a_cup(saldo_usd_real, tasa)
+    total_cup_real = saldo_cup_real + usd_equiv_cup_real
+    liquidez_real = {
+        'origen': origen_liquidez,
+        'saldo_cup': float(saldo_cup_real),
+        'efectivo_cup': float(efectivo_cup_real),
+        'transferencia_cup': float(transferencia_arqueo),
+        'saldo_usd': float(saldo_usd_real),
+        'usd_equiv_cup': float(usd_equiv_cup_real),
+        'total_cup': float(total_cup_real),
+        'saldo_sistema_cup': float(saldo_sistema_cup),
+        'saldo_sistema_usd': float(saldo_sistema_usd),
+        'diferencia_cup': float(saldo_cup_real - saldo_sistema_cup),
+        'fecha_ultimo_arqueo': fecha_ultimo_arqueo,
+    }
+    deuda_clientes_proyectada = (
+        Pedido.objects.filter(cliente__isnull=False, saldo_pendiente__gt=0)
+        .exclude(estado__nombre__in=['Cancelado', 'Borrador'])
+        .aggregate(t=Sum('saldo_pendiente'))['t']
+        or Decimal('0')
+    )
+    dinero_proyectado = (
+        Decimal(str(monedas['equivalente']['saldo_caja_cup']))
+        + deuda_clientes_proyectada
+        - deuda_proveedores['total']
+    )
+    if efectivo_arqueo > pasivos:
+        liquidez_estado = 'perfecta'
+        liquidez_mensaje = 'Efectivo suficiente para cubrir deudas actuales y proyectadas, con sobra.'
+    elif efectivo_arqueo == pasivos:
+        liquidez_estado = 'comprometida'
+        liquidez_mensaje = 'El efectivo apenas alcanza para cubrir deudas actuales y proyectadas.'
+    else:
+        liquidez_estado = 'riesgo'
+        liquidez_mensaje = 'El efectivo no alcanza para cubrir deudas actuales y proyectadas.'
+
+    movs = movimientos_financieros(desde, hasta, incluir_historial=incluir_historial)
+    tendencia_por_mes = {}
+    for moneda in ('CUP', 'USD'):
+        movs_moneda = movs.filter(moneda=moneda)
+        factor = Decimal('1') if moneda == 'CUP' else Decimal(str(tasa))
+        for fila in (
+            movs_moneda
+            .annotate(mes=TruncMonth('fecha'))
+            .values('mes')
+            .annotate(
+                ingresos_brutos=Sum(
+                    'monto',
+                    filter=Q(tipo='INGRESO') & ~Q_NO_INGRESO_OPERATIVO & ~Q_INGRESO_DIFERIDO,
+                ),
+                vuelto_clientes=Sum(
+                    'monto',
+                    filter=Q(tipo='EGRESO') & Q(categoria=CATEGORIA_VUELTO_CLIENTE),
+                ),
+                gastos=Sum(
+                    'monto',
+                    filter=Q(tipo='EGRESO') & ~Q_NO_GASTO_OPERATIVO,
+                ),
+            )
+        ):
+            mes = fila['mes']
+            if not mes:
+                continue
+            item = tendencia_por_mes.setdefault(
+                mes, {'mes': mes, 'ingresos': Decimal('0'), 'gastos': Decimal('0')}
+            )
+            ingresos_mes = (fila['ingresos_brutos'] or Decimal('0')) - (fila['vuelto_clientes'] or Decimal('0'))
+            gastos_mes = fila['gastos'] or Decimal('0')
+            item['ingresos'] += ingresos_mes * factor
+            item['gastos'] += gastos_mes * factor
+
+    for fila in (
+        consumos.annotate(mes=TruncMonth('fecha')).values('mes').annotate(total=Sum('costo_total'))
+    ):
+        mes = fila['mes']
+        if not mes:
+            continue
+        item = tendencia_por_mes.setdefault(
+            mes, {'mes': mes, 'ingresos': Decimal('0'), 'gastos': Decimal('0')}
+        )
+        item['gastos'] += fila['total'] or Decimal('0')
+
+    for fila in (
+        anticipos_dif.annotate(mes=TruncMonth('pedido__fecha_entrega_real')).values('mes', 'moneda').annotate(total=Sum('monto'))
+    ):
+        mes = fila['mes']
+        if not mes:
+            continue
+        factor = Decimal('1') if fila['moneda'] == 'CUP' else Decimal(str(tasa))
+        item = tendencia_por_mes.setdefault(
+            mes, {'mes': mes, 'ingresos': Decimal('0'), 'gastos': Decimal('0')}
+        )
+        item['ingresos'] += (fila['total'] or Decimal('0')) * factor
+
+    tendencia_data = [
+        {
+            'mes': item['mes'].strftime('%b %Y'),
+            'ingresos': float(item['ingresos']),
+            'gastos': float(item['gastos']),
+        }
+        for item in sorted(tendencia_por_mes.values(), key=lambda x: x['mes'])
+    ]
+    ultimos = tendencia_data[-3:]
+    promedio_ingresos = sum(m['ingresos'] for m in ultimos) / len(ultimos) if ultimos else 0
+    promedio_gastos = sum(m['gastos'] for m in ultimos) / len(ultimos) if ultimos else 0
+    proyeccion = []
+    for i in range(1, 7):
+        mes_futuro = (hoy.replace(day=1) + timedelta(days=30 * i)).strftime('%b %Y')
+        proyeccion.append({
+            'mes': mes_futuro,
+            'ingresos': round(promedio_ingresos * (1 + 0.05 * i), 2),
+            'gastos': round(promedio_gastos * (1 + 0.03 * i), 2),
+        })
+    real_por_mes = {t['mes']: t for t in tendencia_data}
+    proyeccion_por_mes = {p['mes']: p for p in proyeccion}
+    tendencia_mensual_data = []
+    for mes_num in range(1, 13):
+        etiqueta = date(hoy.year, mes_num, 1).strftime('%b %Y')
+        if etiqueta in real_por_mes:
+            item = real_por_mes[etiqueta]
+            tendencia_mensual_data.append({'mes': etiqueta, 'ingresos': item['ingresos'], 'gastos': item['gastos'], 'tipo': 'real'})
+        elif etiqueta in proyeccion_por_mes:
+            item = proyeccion_por_mes[etiqueta]
+            tendencia_mensual_data.append({'mes': etiqueta, 'ingresos': item['ingresos'], 'gastos': item['gastos'], 'tipo': 'proyeccion'})
+        else:
+            tendencia_mensual_data.append({'mes': etiqueta, 'ingresos': 0, 'gastos': 0, 'tipo': 'sin_datos'})
+    etiquetas_tendencia = {t['mes'] for t in tendencia_mensual_data}
+    for item in proyeccion:
+        if item['mes'] not in etiquetas_tendencia:
+            tendencia_mensual_data.append({'mes': item['mes'], 'ingresos': item['ingresos'], 'gastos': item['gastos'], 'tipo': 'proyeccion'})
+
+    return {
+        'meta': {
+            'desde': desde.isoformat() if desde else '',
+            'hasta': hasta.isoformat() if hasta else '',
+            'modo': 'global' if incluir_historial else 'anual',
+            'corte_financiero': FECHA_CORTE_FINANCIERO.isoformat(),
+            'referencia_corte': REFERENCIA_CORTE_FINANCIERO,
+            'tasa_cambio': float(tasa),
+            'advertencia_tasa': advertencia,
+        },
+        'kpis': {
+            'total_ingresos': float(ingresos),
+            'total_gastos': float(gastos),
+            'utilidades': float(utilidades),
+            'margen_ganancia': float(margen_ganancia),
+            'total_recaudado_ventas': float(total_recaudado_ventas),
+            'ganancia_promedio_pedido': float(ganancia_promedio_pedido),
+            'pendientes_por_cobrar': float(pendientes_por_cobrar),
+            'pasivos': float(pasivos),
+            'dinero_proyectado': float(dinero_proyectado),
+            'efectivo_arqueo': float(efectivo_arqueo),
+            'liquidez_estado': liquidez_estado,
+            'liquidez_mensaje': liquidez_mensaje,
+        },
+        'tendencia_mensual': tendencia_mensual_data,
+        'liquidez_real': liquidez_real,
     }
 
 

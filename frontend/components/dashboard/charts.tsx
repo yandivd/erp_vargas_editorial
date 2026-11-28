@@ -146,6 +146,49 @@ export function IncomeBreakdownChart({
   );
 }
 
+export function LiquidezRealChart({ data }: { data: DesgloseIngreso[] }) {
+  const total = data.reduce((acc, item) => acc + Number(item.total || 0), 0);
+  if (!data.length || total <= 0) {
+    return <EmptyChart message="Sin liquidez registrada" />;
+  }
+
+  const chartData = data.map((item) => ({
+    ...item,
+    etiqueta: `${item.categoria} · ${(Number(item.total || 0) / total * 100).toFixed(1)}%`,
+  }));
+  const colores: Record<string, string> = {
+    Efectivo: '#10b981',
+    Transferencia: '#3b82f6',
+    USD: '#f59e0b',
+  };
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <PieChart>
+        <Pie
+          data={chartData}
+          dataKey="total"
+          nameKey="etiqueta"
+          innerRadius={55}
+          outerRadius={90}
+          paddingAngle={2}
+          labelLine={false}
+          label={({ percent }) => `${((percent ?? 0) * 100).toFixed(1)}%`}
+        >
+          {chartData.map((entry, index) => (
+            <Cell
+              key={`${entry.categoria}-${index}`}
+              fill={colores[entry.categoria] ?? chartColors[index % chartColors.length]}
+            />
+          ))}
+        </Pie>
+        <Tooltip formatter={tooltipMoney} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
 export function TrendChart({ data }: { data: TendenciaMes[] }) {
   if (!data.length) {
     return <EmptyChart />;

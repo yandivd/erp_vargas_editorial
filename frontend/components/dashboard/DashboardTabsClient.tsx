@@ -6,6 +6,7 @@ import ClientesTab from "@/components/dashboard/ClientesTab";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import DashboardTabSkeleton from "@/components/dashboard/DashboardTabSkeleton";
 import FidelidadTab from "@/components/dashboard/FidelidadTab";
+import FinanzasTab from "@/components/dashboard/FinanzasTab";
 import LeadsTab from "@/components/dashboard/LeadsTab";
 import ProduccionTab from "@/components/dashboard/ProduccionTab";
 import ResumenTab from "@/components/dashboard/ResumenTab";
@@ -14,6 +15,7 @@ import {
   DASHBOARD_TABS,
   type DashboardClientes,
   type DashboardData,
+  type DashboardFinanzas,
   type DashboardFidelidad,
   type DashboardLeads,
   type DashboardMeta,
@@ -245,6 +247,8 @@ function renderTab(tab: DashboardTab, data: DashboardData) {
   switch (tab) {
     case "resumen":
       return <ResumenTab data={data as DashboardResumen} />;
+    case "finanzas":
+      return <FinanzasTab data={data as DashboardFinanzas} />;
     case "produccion":
       return <ProduccionTab data={data as DashboardProduccion} />;
     case "clientes":
