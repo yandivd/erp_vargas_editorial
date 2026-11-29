@@ -30,6 +30,7 @@ import type {
   FrecuenciaData,
   IngresoGastoMes,
   MapaCalorDia,
+  PedidosCreadosMes,
   PedidosMesSerie,
   ProyeccionMes,
   SemanaMovimiento,
@@ -281,6 +282,57 @@ export function VentasMensualesChart({ data }: { data: VentaMensual[] }) {
           activeDot={{ r: 4 }}
         />
       </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function PedidosCreadosPorMesChart({
+  data,
+  anios,
+  compararAnteriores = false,
+}: {
+  data: PedidosCreadosMes[];
+  anios: number[];
+  compararAnteriores?: boolean;
+}) {
+  if (!data.length) {
+    return <EmptyChart message="Sin pedidos creados en el período seleccionado" />;
+  }
+
+  const desplazarAnio = (etiqueta: string, desplazamiento: number) =>
+    etiqueta.replace(/\d{4}$/, (anio) => String(Number(anio) - desplazamiento));
+  const nombreSerie = (desplazamiento: number) =>
+    `${desplazarAnio(data[0].mes, desplazamiento)} – ${desplazarAnio(
+      data[data.length - 1].mes,
+      desplazamiento,
+    )}`;
+  const aniosVisibles = compararAnteriores ? anios : anios.slice(0, 1);
+  const series = aniosVisibles.length
+    ? aniosVisibles.map((anio, indice) => ({
+        clave: String(anio),
+        nombre: nombreSerie(indice),
+      }))
+    : [{ clave: "pedidos", nombre: nombreSerie(0) }];
+  const colores = ["#3b82f6", "#94a3b8", "#cbd5e1"];
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+        <XAxis dataKey="mes" tick={axisTick} interval={0} />
+        <YAxis tick={axisTick} width={40} allowDecimals={false} />
+        <Tooltip />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        {series.map((serie, indice) => (
+          <Bar
+            key={serie.clave}
+            dataKey={serie.clave}
+            name={serie.nombre}
+            fill={colores[indice % colores.length]}
+            radius={[3, 3, 0, 0]}
+          />
+        ))}
+      </BarChart>
     </ResponsiveContainer>
   );
 }

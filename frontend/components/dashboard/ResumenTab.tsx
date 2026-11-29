@@ -1,11 +1,16 @@
+"use client";
+
+import { useState } from "react";
 import { BarChart3, MapPin } from "lucide-react";
 import type { DashboardResumen } from "@/lib/dashboard";
 import GastoCajaVsGastoLibrosCard from "./GastoCajaVsGastoLibrosCard";
-import { VentasMensualesChart } from "./charts";
+import { PedidosCreadosPorMesChart, VentasMensualesChart } from "./charts";
 import MapaClientesDynamic from "./MapaClientesDynamic";
 import { ProjectedMoneyCard, SectionCard } from "./ui";
 
 export default function ResumenTab({ data }: { data: DashboardResumen }) {
+  const [compararAnios, setCompararAnios] = useState(false);
+
   return (
     <>
       <ProjectedMoneyCard valor={data.kpis.dinero_proyectado} />
@@ -28,6 +33,31 @@ export default function ResumenTab({ data }: { data: DashboardResumen }) {
             </h5>
             <MapaClientesDynamic compact />
           </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Pedidos creados por mes"
+        icon={<BarChart3 className="h-5 w-5 text-brand" aria-hidden="true" />}
+      >
+        <div className="mb-2 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setCompararAnios((actual) => !actual)}
+            aria-pressed={compararAnios}
+            className="cursor-pointer rounded-full border border-line bg-app px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-brand hover:text-brand"
+          >
+            {compararAnios
+              ? "Ocultar años anteriores"
+              : "Comparar años anteriores"}
+          </button>
+        </div>
+        <div className="h-[320px]">
+          <PedidosCreadosPorMesChart
+            data={data.pedidos_creados_por_mes}
+            anios={data.pedidos_creados_anios}
+            compararAnteriores={compararAnios}
+          />
         </div>
       </SectionCard>
 

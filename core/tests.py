@@ -583,6 +583,50 @@ class DashboardResumenLiquidezTests(TestCase):
         self.assertEqual(fila['entradas'], 700.0)
         self.assertEqual(fila['salidas'], 150.0)
 
+    def test_pedidos_creados_por_mes_usa_ventana_movil_de_12_meses(self):
+        estado = Estado.objects.create(nombre='Entregado', es_final=True)
+        libro = Book.objects.create(
+            titulo='Libro de prueba',
+            paginas=100,
+            precio=Decimal('1000'),
+        )
+        cliente = Cliente.objects.create(nombre='Cliente')
+        fechas = [
+            datetime(2024, 5, 20, 10, 0),
+            datetime(2025, 5, 12, 10, 0),
+            datetime(2025, 12, 15, 10, 0),
+            datetime(2026, 1, 10, 10, 0),
+            datetime(2026, 9, 5, 10, 0),
+            datetime(2026, 9, 20, 10, 0),
+            datetime(2026, 10, 10, 10, 0),
+            datetime(2026, 12, 15, 10, 0),
+        ]
+        for fecha in fechas:
+            pedido = Pedido.objects.create(
+                cliente=cliente,
+                libro=libro,
+                estado=estado,
+                cantidad=1,
+                precio_venta=Decimal('1000'),
+            )
+            Pedido.objects.filter(pk=pedido.pk).update(
+                fecha_pedido=timezone.make_aware(
+                    fecha, timezone.get_default_timezone()
+                )
+            )
+
+        filas = dashboard_resumen(
+            date(2026, 9, 1), date(2026, 10, 31), incluir_historial=True
+        )['pedidos_creados_por_mes']
+
+        self.assertEqual(len(filas), 12)
+        self.assertEqual(
+            [fila['pedidos'] for fila in filas],
+            [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 1],
+        )
+        self.assertEqual(filas[6]['2025'], 1)
+        self.assertEqual(filas[6]['2024'], 1)
+
 
 class DashboardPeriodoTests(TestCase):
     def test_periodo_por_defecto_es_anio_actual(self):
