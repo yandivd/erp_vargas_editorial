@@ -129,6 +129,30 @@ export type FlujoDineroMes = {
   salidas: number;
 };
 
+export type GastoCajaLibroMes = {
+  mes: string;
+  gasto_caja: number;
+  gasto_libros: number;
+  pendiente: number;
+};
+
+export type GastoCajaLibroMaterial = {
+  material_id: number | null;
+  material: string;
+  unidad: string;
+  serie: GastoCajaLibroMes[];
+  totales: {
+    gasto_caja: number;
+    gasto_libros: number;
+    pendiente: number;
+  };
+};
+
+export type GastoCajaVsGastoLibros = {
+  resumen: GastoCajaLibroMes[];
+  materiales: GastoCajaLibroMaterial[];
+};
+
 export type TendenciaMensual = IngresoGastoMes & {
   tipo: "real" | "proyeccion" | "sin_datos";
 };
@@ -197,6 +221,7 @@ export type DashboardResumen = {
   costo_unitario: CostoUnitario[];
   tendencia: TendenciaMes[];
   ventas_mensuales: VentaMensual[];
+  gasto_caja_vs_gasto_libros: GastoCajaVsGastoLibros;
   ingresos_vs_gastos: IngresoGastoMes[];
   flujo_dinero_real: FlujoDineroMes[];
   tendencia_mensual: TendenciaMensual[];

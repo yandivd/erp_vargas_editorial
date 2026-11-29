@@ -7,6 +7,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
   LabelList,
   Legend,
   Line,
@@ -22,6 +23,7 @@ import {
 import type {
   ComportamientoPedidoMes,
   ComposicionIngresos,
+  GastoCajaLibroMes,
   DesgloseIngreso,
   DistribucionSellos,
   FlujoDineroMes,
@@ -272,13 +274,73 @@ export function VentasMensualesChart({ data }: { data: VentaMensual[] }) {
           yAxisId="dinero"
           type="monotone"
           dataKey="dinero"
-          name="Dinero (CUP)"
+          name="Ingresos reconocidos"
           stroke="#10b981"
           strokeWidth={2}
           dot={false}
           activeDot={{ r: 4 }}
         />
       </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function GastoCajaVsGastoLibrosChart({
+  data,
+}: {
+  data: GastoCajaLibroMes[];
+}) {
+  if (!data.length) {
+    return (
+      <EmptyChart message="Sin gastos ni consumos en el período seleccionado" />
+    );
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <ComposedChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+        <XAxis dataKey="mes" tick={axisTick} />
+        <YAxis
+          yAxisId="mensual"
+          tick={axisTick}
+          width={70}
+          tickFormatter={(value) => money(Number(value))}
+        />
+        <YAxis
+          yAxisId="pendiente"
+          orientation="right"
+          tick={axisTick}
+          width={70}
+          tickFormatter={(value) => money(Number(value))}
+        />
+        <Tooltip formatter={tooltipMoney} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        <Bar
+          yAxisId="mensual"
+          dataKey="gasto_caja"
+          name="Gasto en caja"
+          fill="#ef4444"
+          radius={[3, 3, 0, 0]}
+        />
+        <Bar
+          yAxisId="mensual"
+          dataKey="gasto_libros"
+          name="Gasto en libros"
+          fill="#f59e0b"
+          radius={[3, 3, 0, 0]}
+        />
+        <Line
+          yAxisId="pendiente"
+          type="monotone"
+          dataKey="pendiente"
+          name="Pendiente por imputar"
+          stroke="#3b82f6"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 4 }}
+        />
+      </ComposedChart>
     </ResponsiveContainer>
   );
 }

@@ -262,6 +262,12 @@ def consumos_inventario(desde=None, hasta=None, material_id=None, incluir_histor
     return qs
 
 
+def _inicio_efectivo(desde=None, incluir_historial=False):
+    if desde:
+        return desde if incluir_historial else max(FECHA_CORTE_FINANCIERO, desde)
+    return None if incluir_historial else FECHA_CORTE_FINANCIERO
+
+
 def anticipos_reconocidos(desde=None, hasta=None, incluir_historial=False):
     """Anticipos que pasan a ingreso porque el pedido ya fue entregado."""
     qs = MovimientoCaja.objects.filter(
@@ -1053,20 +1059,319 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
             'gastos': round(promedio_gastos * (1 + 0.03 * i), 2),
         })
 
+    def _mes_de_fecha(fecha):
+        if not fecha:
+            return None
+        return timezone.localtime(fecha).date().replace(day=1)
+
+    pedidos_entregados_ingresos = Pedido.objects.filter(
+        cliente__isnull=False,
+        estado__nombre='Entregado',
+        fecha_entrega_real__isnull=False,
+    )
+    inicio_ingresos = _inicio_efectivo(desde, incluir_historial)
+    if inicio_ingresos:
+        pedidos_entregados_ingresos = pedidos_entregados_ingresos.filter(
+            fecha_entrega_real__date__gte=inicio_ingresos
+        )
+    if hasta:
+        pedidos_entregados_ingresos = pedidos_entregados_ingresos.filter(
+            fecha_entrega_real__date__lte=hasta
+        )
+
+    ingresos_reconocidos_por_mes = {}
+    pedidos_reconocidos_por_mes = {}
+    for pedido in pedidos_entregados_ingresos.values(
+        'fecha_entrega_real',
+        'precio_venta',
+        'descuento_aplicado',
+        'bono_fidelidad_aplicado',
+    ):
+        mes = _mes_de_fecha(pedido['fecha_entrega_real'])
+        if not mes:
+            continue
+        ingreso = (
+            Decimal(str(pedido['precio_venta'] or 0))
+            - Decimal(str(pedido['descuento_aplicado'] or 0))
+            - Decimal(str(pedido['bono_fidelidad_aplicado'] or 0))
+        )
+        ingresos_reconocidos_por_mes[mes] = (
+            ingresos_reconocidos_por_mes.get(mes, Decimal('0')) + ingreso
+        )
+        pedidos_reconocidos_por_mes[mes] = (
+            pedidos_reconocidos_por_mes.get(mes, 0) + 1
+        )
+
     ventas_mensuales_data = [
         {
-            'mes': fila['mes'].strftime('%b %Y'),
-            'pedidos': fila['total_pedidos'],
-            'dinero': round(float(fila['ingreso_total'] or 0), 2),
+            'mes': mes.strftime('%b %Y'),
+            'pedidos': pedidos_reconocidos_por_mes[mes],
+            'dinero': round(float(ingresos_reconocidos_por_mes[mes]), 2),
         }
-        for fila in (
-            pedidos.annotate(mes=TruncMonth('fecha_pedido'))
-            .values('mes')
-            .annotate(total_pedidos=Count('id'), ingreso_total=Sum('precio_venta'))
-            .order_by('mes')
+        for mes in sorted(
+            set(ingresos_reconocidos_por_mes) | set(pedidos_reconocidos_por_mes)
         )
-        if fila['mes']
     ]
+
+    inicio_efectivo = _inicio_efectivo(desde, incluir_historial)
+    inicio_base = None if incluir_historial else FECHA_CORTE_FINANCIERO
+    fin_base = desde - timedelta(days=1) if desde else None
+
+    def _monto_cup_gasto_caja(fila):
+        monto = Decimal(str(fila.get('monto') or 0))
+        return monto * tasa if fila.get('moneda') == 'USD' else monto
+
+    gasto_caja_mensual = {}
+    gasto_caja_base = Decimal('0')
+    gastos_caja_qs = movimientos_caja(inicio_efectivo, hasta).filter(
+        tipo='EGRESO', categoria='COMPRA_MATERIAL'
+    )
+    for fila in gastos_caja_qs.values('fecha', 'moneda', 'monto'):
+        mes = _mes_de_fecha(fila['fecha'])
+        if mes:
+            gasto_caja_mensual[mes] = (
+                gasto_caja_mensual.get(mes, Decimal('0')) + _monto_cup_gasto_caja(fila)
+            )
+    if desde:
+        gastos_caja_base_qs = movimientos_caja(inicio_base, fin_base).filter(
+            tipo='EGRESO', categoria='COMPRA_MATERIAL'
+        )
+        for fila in gastos_caja_base_qs.values('moneda', 'monto'):
+            gasto_caja_base += _monto_cup_gasto_caja(fila)
+
+    materiales_meta = {
+        fila['id']: {
+            'material_id': fila['id'],
+            'material': fila['nombre'],
+            'unidad': fila['unidad_medida'],
+        }
+        for fila in Material.objects.filter(activo=True)
+        .order_by('nombre')
+        .values('id', 'nombre', 'unidad_medida')
+    }
+    gasto_caja_material_mensual = {}
+    gasto_caja_material_base = {}
+    entradas_qs = MovimientoInventario.objects.filter(tipo='ENTRADA')
+    if inicio_efectivo:
+        entradas_qs = entradas_qs.filter(fecha__date__gte=inicio_efectivo)
+    if hasta:
+        entradas_qs = entradas_qs.filter(fecha__date__lte=hasta)
+    entradas_base_qs = MovimientoInventario.objects.none()
+    if desde:
+        entradas_base_qs = MovimientoInventario.objects.filter(tipo='ENTRADA')
+        if inicio_base:
+            entradas_base_qs = entradas_base_qs.filter(fecha__date__gte=inicio_base)
+        entradas_base_qs = entradas_base_qs.filter(fecha__date__lte=fin_base)
+
+    def _registrar_gasto_caja_material(
+        material_id, nombre, unidad, mes, monto, base=False
+    ):
+        if material_id not in materiales_meta:
+            materiales_meta[material_id] = {
+                'material_id': material_id,
+                'material': nombre,
+                'unidad': unidad or '',
+            }
+        if base:
+            gasto_caja_material_base[material_id] = (
+                gasto_caja_material_base.get(material_id, Decimal('0')) + monto
+            )
+        elif mes:
+            clave = (material_id, mes)
+            gasto_caja_material_mensual[clave] = (
+                gasto_caja_material_mensual.get(clave, Decimal('0')) + monto
+            )
+
+    campos_entrada = (
+        'material_id',
+        'material__nombre',
+        'material__unidad_medida',
+        'fecha',
+        'costo_total',
+    )
+    for fila in entradas_qs.values(*campos_entrada):
+        _registrar_gasto_caja_material(
+            fila['material_id'],
+            fila['material__nombre'],
+            fila['material__unidad_medida'],
+            _mes_de_fecha(fila['fecha']),
+            Decimal(str(fila['costo_total'] or 0)),
+        )
+    for fila in entradas_base_qs.values(*campos_entrada):
+        _registrar_gasto_caja_material(
+            fila['material_id'],
+            fila['material__nombre'],
+            fila['material__unidad_medida'],
+            None,
+            Decimal(str(fila['costo_total'] or 0)),
+            base=True,
+        )
+
+    gasto_material_mensual = {}
+    gasto_material_base = {}
+    gasto_base_total = Decimal('0')
+
+    def _registrar_gasto_material(material_id, mes, monto, base=False):
+        if base:
+            gasto_material_base[material_id] = (
+                gasto_material_base.get(material_id, Decimal('0')) + monto
+            )
+        elif mes:
+            clave = (material_id, mes)
+            gasto_material_mensual[clave] = (
+                gasto_material_mensual.get(clave, Decimal('0')) + monto
+            )
+
+    for fila in consumos_inventario(
+        desde, hasta, incluir_historial=incluir_historial
+    ).values('material_id', 'fecha', 'costo_total'):
+        _registrar_gasto_material(
+            fila['material_id'],
+            _mes_de_fecha(fila['fecha']),
+            Decimal(str(fila['costo_total'] or 0)),
+        )
+    if desde:
+        for fila in consumos_inventario(
+            None, fin_base, incluir_historial=incluir_historial
+        ).values('material_id', 'costo_total'):
+            monto = Decimal(str(fila['costo_total'] or 0))
+            gasto_base_total += monto
+            _registrar_gasto_material(fila['material_id'], None, monto, base=True)
+
+    meses_gasto_caja = sorted(
+        set(gasto_caja_mensual)
+        | {clave[1] for clave in gasto_caja_material_mensual}
+        | {clave[1] for clave in gasto_material_mensual}
+    )
+
+    def _serie_gasto_caja(
+        gastos_caja_por_mes,
+        gasto_caja_inicial,
+        gasto_libros_por_mes,
+        gasto_libros_inicial,
+    ):
+        pendiente = gasto_caja_inicial - gasto_libros_inicial
+        serie = []
+        for mes in meses_gasto_caja:
+            gasto_caja = gastos_caja_por_mes.get(mes, Decimal('0'))
+            gasto_libros = gasto_libros_por_mes.get(mes, Decimal('0'))
+            pendiente += gasto_caja - gasto_libros
+            serie.append({
+                'mes': mes.strftime('%b %Y'),
+                'gasto_caja': round(float(gasto_caja), 2),
+                'gasto_libros': round(float(gasto_libros), 2),
+                'pendiente': round(float(pendiente), 2),
+            })
+        return serie
+
+    gasto_total_por_mes = {
+        mes: sum(
+            (
+                valor
+                for (material_id, fila_mes), valor in gasto_material_mensual.items()
+                if fila_mes == mes
+            ),
+            Decimal('0'),
+        )
+        for mes in meses_gasto_caja
+    }
+    resumen_gasto_caja = _serie_gasto_caja(
+        gasto_caja_mensual,
+        gasto_caja_base,
+        gasto_total_por_mes,
+        gasto_base_total,
+    )
+
+    materiales_gasto_caja = []
+    ids_materiales = set(materiales_meta)
+    ids_materiales.update(material_id for material_id, _ in gasto_caja_material_mensual)
+    ids_materiales.update(gasto_material_base)
+    ids_materiales.update(material_id for material_id, _ in gasto_material_mensual)
+    for material_id in ids_materiales:
+        meta = materiales_meta.get(material_id) or {
+            'material_id': material_id,
+            'material': f'Material #{material_id}',
+            'unidad': '',
+        }
+        gastos_caja_material_por_mes = {
+            mes: valor
+            for (id_material, mes), valor in gasto_caja_material_mensual.items()
+            if id_material == material_id
+        }
+        gasto_libros_material_por_mes = {
+            mes: valor
+            for (id_material, mes), valor in gasto_material_mensual.items()
+            if id_material == material_id
+        }
+        serie = _serie_gasto_caja(
+            gastos_caja_material_por_mes,
+            gasto_caja_material_base.get(material_id, Decimal('0')),
+            gasto_libros_material_por_mes,
+            gasto_material_base.get(material_id, Decimal('0')),
+        )
+        total_gasto_caja = (
+            sum(gastos_caja_material_por_mes.values(), Decimal('0'))
+            + gasto_caja_material_base.get(material_id, Decimal('0'))
+        )
+        total_gasto_libros = (
+            sum(gasto_libros_material_por_mes.values(), Decimal('0'))
+            + gasto_material_base.get(material_id, Decimal('0'))
+        )
+        materiales_gasto_caja.append({
+            **meta,
+            'serie': serie,
+            'totales': {
+                'gasto_caja': round(float(total_gasto_caja), 2),
+                'gasto_libros': round(float(total_gasto_libros), 2),
+                'pendiente': round(
+                    float(total_gasto_caja - total_gasto_libros), 2
+                ),
+            },
+        })
+
+    gasto_caja_sin_material_mensual = {}
+    for mes in meses_gasto_caja:
+        gasto_caja_materiales_mes = sum(
+            (
+                valor
+                for (material_id, fila_mes), valor in gasto_caja_material_mensual.items()
+                if fila_mes == mes
+            ),
+            Decimal('0'),
+        )
+        gasto_caja_sin_material_mensual[mes] = (
+            gasto_caja_mensual.get(mes, Decimal('0')) - gasto_caja_materiales_mes
+        )
+    gasto_caja_sin_material_base = gasto_caja_base - sum(
+        gasto_caja_material_base.values(), Decimal('0')
+    )
+    serie_gasto_caja_sin_material = _serie_gasto_caja(
+        gasto_caja_sin_material_mensual,
+        gasto_caja_sin_material_base,
+        {},
+        Decimal('0'),
+    )
+    total_gasto_caja_sin_material = sum(
+        gasto_caja_sin_material_mensual.values(), Decimal('0')
+    ) + gasto_caja_sin_material_base
+    materiales_gasto_caja.append({
+        'material_id': None,
+        'material': 'Sin material identificado',
+        'unidad': '',
+        'serie': serie_gasto_caja_sin_material,
+        'totales': {
+            'gasto_caja': round(float(total_gasto_caja_sin_material), 2),
+            'gasto_libros': 0.0,
+            'pendiente': round(float(total_gasto_caja_sin_material), 2),
+        },
+    })
+    materiales_gasto_caja.sort(
+        key=lambda item: (item['material_id'] is None, item['material'])
+    )
+    gasto_caja_vs_gasto_libros = {
+        'resumen': resumen_gasto_caja,
+        'materiales': materiales_gasto_caja,
+    }
 
     ingresos_vs_gastos_data = [
         {
@@ -1490,6 +1795,7 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
         'costo_unitario': costo_unitario,
         'tendencia': tendencia_data,
         'ventas_mensuales': ventas_mensuales_data,
+        'gasto_caja_vs_gasto_libros': gasto_caja_vs_gasto_libros,
         'ingresos_vs_gastos': ingresos_vs_gastos_data,
         'flujo_dinero_real': flujo_dinero_real_data,
         'tendencia_mensual': tendencia_mensual_data,

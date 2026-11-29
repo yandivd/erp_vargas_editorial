@@ -1,5 +1,6 @@
 import { BarChart3, MapPin } from "lucide-react";
 import type { DashboardResumen } from "@/lib/dashboard";
+import GastoCajaVsGastoLibrosCard from "./GastoCajaVsGastoLibrosCard";
 import { VentasMensualesChart } from "./charts";
 import MapaClientesDynamic from "./MapaClientesDynamic";
 import { ProjectedMoneyCard, SectionCard } from "./ui";
@@ -15,7 +16,7 @@ export default function ResumenTab({ data }: { data: DashboardResumen }) {
       >
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-lg border border-line bg-app p-3">
-            <h5 className="mb-3 text-sm font-bold text-ink">Ventas por mes</h5>
+            <h5 className="mb-3 text-sm font-bold text-ink">Ingresos reconocidos por mes</h5>
             <div className="h-[320px]">
               <VentasMensualesChart data={data.ventas_mensuales} />
             </div>
@@ -29,6 +30,8 @@ export default function ResumenTab({ data }: { data: DashboardResumen }) {
           </div>
         </div>
       </SectionCard>
+
+      <GastoCajaVsGastoLibrosCard data={data.gasto_caja_vs_gasto_libros} />
     </>
   );
 }
