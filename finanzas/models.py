@@ -68,6 +68,49 @@ class MovimientoCaja(models.Model):
         return f"{self.get_tipo_display()}: {self.monto} - {self.concepto}"
 
 
+class RetiroUtilidad(models.Model):
+    fecha = models.DateTimeField(default=timezone.now, db_index=True)
+    propietario = models.ForeignKey(
+        'empleados.Empleado',
+        on_delete=models.PROTECT,
+        related_name='retiros_utilidad',
+        verbose_name='Propietario',
+    )
+    importe = models.DecimalField(max_digits=12, decimal_places=2)
+    moneda = models.CharField(
+        max_length=3,
+        choices=MovimientoCaja.MONEDA_CHOICES,
+        default='CUP',
+    )
+    tasa_cambio = models.DecimalField(max_digits=12, decimal_places=4, default=1)
+    monto_cup_equivalente = models.DecimalField(max_digits=14, decimal_places=2)
+    metodo = models.CharField(
+        max_length=20,
+        choices=MovimientoCaja.METODO_CHOICES,
+        default='EFECTIVO',
+    )
+    observaciones = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = 'Retiro de utilidad'
+        verbose_name_plural = 'Retiros de utilidades'
+        ordering = ['-fecha']
+
+    def __str__(self):
+        return f"{self.propietario.nombre}: {self.importe} {self.moneda}"
+
+    def save(self, *args, **kwargs):
+        self.moneda = (self.moneda or 'CUP').upper()
+        self.importe = Decimal(str(self.importe or 0))
+        self.tasa_cambio = Decimal(str(self.tasa_cambio or 1))
+        if self.moneda == 'CUP':
+            self.tasa_cambio = Decimal('1')
+        self.monto_cup_equivalente = (
+            self.importe * self.tasa_cambio
+        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        return super().save(*args, **kwargs)
+
+
 class ActivoFijo(models.Model):
     nombre = models.CharField(max_length=200)
     fecha_compra = models.DateField()

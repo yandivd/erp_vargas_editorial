@@ -487,6 +487,85 @@ export type DashboardLeads = {
   }[];
 };
 
+export type ParticipacionUtilidad = {
+  id: number;
+  nombre: string;
+  porcentaje: number;
+  monto_disponible: number;
+};
+
+export type RetiroUtilidadItem = {
+  id: number;
+  origen: "RetiroUtilidad" | "PagoNomina";
+  fecha: string;
+  propietario_id: number;
+  propietario: string;
+  importe: number;
+  moneda: "CUP" | "USD";
+  tasa_cambio: number;
+  monto_cup_equivalente: number;
+  metodo: string;
+  observaciones: string;
+};
+
+export type DashboardDistribucionUtilidades = {
+  meta?: DashboardMeta;
+  kpis: {
+    utilidad_retirable: number;
+    efectivo_cup: number;
+    obligaciones_cup: number;
+    salarios_pendientes_cup: number;
+    reserva_cup: number;
+    utilidad_acumulada_cup: number;
+    total_retirado_cup: number;
+  };
+  desglose: {
+    utilidad_retirable: number;
+    efectivo: {
+      saldo_cup: number;
+      saldo_usd: number;
+      tasa_cambio: number;
+      total_cup: number;
+    };
+    obligaciones: {
+      deuda_proveedores: number;
+      salarios_brutos: number;
+      salarios_pagados: number;
+      salarios_pendientes: number;
+      gasto_fijo_mensual: number;
+      total: number;
+      reserva_porcentaje: number;
+      reserva: number;
+      total_con_reserva: number;
+    };
+    utilidad_acumulada: {
+      ingresos: number;
+      costos_produccion: number;
+      gastos_operativos: number;
+      distribuciones: number;
+      total: number;
+    };
+    participaciones: {
+      propietarios: ParticipacionUtilidad[];
+      total_porcentaje: number;
+      valido: boolean;
+    };
+  };
+  participaciones: {
+    propietarios: ParticipacionUtilidad[];
+    total_porcentaje: number;
+    valido: boolean;
+  };
+  historial: RetiroUtilidadItem[];
+  parametros: {
+    porcentaje_reserva_seguridad: number;
+    gasto_operativo_fijo_mensual: number;
+    tasa_cambio: number;
+    participacion_dueno_1: number;
+    participacion_dueno_2: number;
+  };
+};
+
 export type DashboardData =
   | DashboardResumen
   | DashboardFinanzas

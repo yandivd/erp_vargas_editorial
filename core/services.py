@@ -1,15 +1,17 @@
 import re
 import unicodedata
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+from django.db import transaction
 from django.db.models import Avg, Count, F, Max, Min, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce, ExtractHour, ExtractWeekDay, TruncMonth, TruncWeek
 from django.utils import timezone
 
 from clientes.models import Cliente, EventoFidelidad, Lead, TarjetaFidelidad
 from clientes.services import ServicioFidelidad
-from finanzas.models import ActivoFijo, CierreCaja, Depreciacion, LoteDivisa, MovimientoCaja
+from empleados.models import Empleado, PagoNomina
+from finanzas.models import ActivoFijo, CierreCaja, Depreciacion, LoteDivisa, MovimientoCaja, RetiroUtilidad
 from inventario.models import Material, MovimientoInventario
 from pedidos.models import Estado, HistorialEstado, Pedido, ServicioExterno
 from pedidos.services import CosteadorPedido
@@ -2096,6 +2098,48 @@ def dashboard_produccion(desde=None, hasta=None):
     }
 
 
+def liquidez_real_data(monedas, tasa):
+    arqueo = ultimo_arqueo()
+    transferencia_arqueo = (
+        Decimal(str(arqueo.transferencia or 0)) if arqueo else Decimal('0')
+    )
+    efectivo_arqueo = (
+        max(Decimal('0'), Decimal(str(arqueo.efectivo_real or 0)) - transferencia_arqueo)
+        if arqueo
+        else Decimal('0')
+    )
+    saldo_sistema_cup = Decimal(str(monedas['CUP']['saldo_caja']))
+    saldo_sistema_usd = Decimal(str(monedas['USD']['saldo_caja']))
+    if arqueo:
+        saldo_cup_real = Decimal(str(arqueo.efectivo_real or 0))
+        efectivo_cup_real = max(Decimal('0'), saldo_cup_real - transferencia_arqueo)
+        saldo_usd_real = Decimal(str(arqueo.efectivo_real_usd or 0))
+        origen_liquidez = 'arqueo'
+        fecha_ultimo_arqueo = timezone.localtime(arqueo.fecha).isoformat()
+    else:
+        saldo_cup_real = saldo_sistema_cup
+        efectivo_cup_real = saldo_sistema_cup
+        saldo_usd_real = saldo_sistema_usd
+        origen_liquidez = 'sistema'
+        fecha_ultimo_arqueo = None
+    usd_equiv_cup_real = convertir_usd_a_cup(saldo_usd_real, tasa)
+    total_cup_real = saldo_cup_real + usd_equiv_cup_real
+    liquidez_real = {
+        'origen': origen_liquidez,
+        'saldo_cup': float(saldo_cup_real),
+        'efectivo_cup': float(efectivo_cup_real),
+        'transferencia_cup': float(transferencia_arqueo),
+        'saldo_usd': float(saldo_usd_real),
+        'usd_equiv_cup': float(usd_equiv_cup_real),
+        'total_cup': float(total_cup_real),
+        'saldo_sistema_cup': float(saldo_sistema_cup),
+        'saldo_sistema_usd': float(saldo_sistema_usd),
+        'diferencia_cup': float(saldo_cup_real - saldo_sistema_cup),
+        'fecha_ultimo_arqueo': fecha_ultimo_arqueo,
+    }
+    return liquidez_real, efectivo_arqueo
+
+
 def dashboard_finanzas(desde=None, hasta=None, incluir_historial=False):
     hoy = timezone.localdate()
     tasa, advertencia = tasa_cambio()
@@ -2164,44 +2208,7 @@ def dashboard_finanzas(desde=None, hasta=None, incluir_historial=False):
     deuda_proveedores = deuda_proveedores_detalle()
     pasivos = deuda_proveedores['total']
 
-    arqueo = ultimo_arqueo()
-    transferencia_arqueo = (
-        Decimal(str(arqueo.transferencia or 0)) if arqueo else Decimal('0')
-    )
-    efectivo_arqueo = (
-        max(Decimal('0'), Decimal(str(arqueo.efectivo_real or 0)) - transferencia_arqueo)
-        if arqueo
-        else Decimal('0')
-    )
-    saldo_sistema_cup = Decimal(str(monedas['CUP']['saldo_caja']))
-    saldo_sistema_usd = Decimal(str(monedas['USD']['saldo_caja']))
-    if arqueo:
-        saldo_cup_real = Decimal(str(arqueo.efectivo_real or 0))
-        efectivo_cup_real = max(Decimal('0'), saldo_cup_real - transferencia_arqueo)
-        saldo_usd_real = Decimal(str(arqueo.efectivo_real_usd or 0))
-        origen_liquidez = 'arqueo'
-        fecha_ultimo_arqueo = timezone.localtime(arqueo.fecha).isoformat()
-    else:
-        saldo_cup_real = saldo_sistema_cup
-        efectivo_cup_real = saldo_sistema_cup
-        saldo_usd_real = saldo_sistema_usd
-        origen_liquidez = 'sistema'
-        fecha_ultimo_arqueo = None
-    usd_equiv_cup_real = convertir_usd_a_cup(saldo_usd_real, tasa)
-    total_cup_real = saldo_cup_real + usd_equiv_cup_real
-    liquidez_real = {
-        'origen': origen_liquidez,
-        'saldo_cup': float(saldo_cup_real),
-        'efectivo_cup': float(efectivo_cup_real),
-        'transferencia_cup': float(transferencia_arqueo),
-        'saldo_usd': float(saldo_usd_real),
-        'usd_equiv_cup': float(usd_equiv_cup_real),
-        'total_cup': float(total_cup_real),
-        'saldo_sistema_cup': float(saldo_sistema_cup),
-        'saldo_sistema_usd': float(saldo_sistema_usd),
-        'diferencia_cup': float(saldo_cup_real - saldo_sistema_cup),
-        'fecha_ultimo_arqueo': fecha_ultimo_arqueo,
-    }
+    liquidez_real, efectivo_arqueo = liquidez_real_data(monedas, tasa)
     deuda_clientes_proyectada = (
         Pedido.objects.filter(cliente__isnull=False, saldo_pendiente__gt=0)
         .exclude(estado__nombre__in=['Cancelado', 'Borrador'])
@@ -3431,4 +3438,391 @@ def secciones_rentabilidad_ia(desde=None, hasta=None):
         'servicios_externos': servicios,
         'flujo_por_moneda': flujo_monedas,
         'fidelidad': fidelidad,
+    }
+
+
+class ServicioUtilidadRetirable:
+    CLAVE_RESERVA = 'porcentaje_reserva_seguridad'
+    CLAVE_GASTO_FIJO = 'gasto_operativo_fijo_mensual'
+    CLAVES_PARTICIPACION = ('participacion_dueno_1', 'participacion_dueno_2')
+
+    @classmethod
+    def _decimal(cls, valor, default=Decimal('0')):
+        if valor in (None, ''):
+            return default
+        try:
+            return Decimal(str(valor))
+        except (InvalidOperation, TypeError, ValueError):
+            return default
+
+    @classmethod
+    def _cup(cls, monto, moneda, tasa):
+        monto = cls._decimal(monto)
+        return monto * cls._decimal(tasa, Decimal('1')) if moneda == 'USD' else monto
+
+    @classmethod
+    def _float(cls, valor):
+        return float(
+            cls._decimal(valor).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        )
+
+    @classmethod
+    def _parametro(cls, clave, default):
+        from core.models import Parametro
+        return cls._decimal(Parametro.get(clave, default), default)
+
+    @classmethod
+    def propietarios(cls):
+        return list(
+            Empleado.objects.filter(activo=True, cargo='GERENTE').order_by('id')
+        )
+
+    @classmethod
+    def participaciones(cls, disponible):
+        propietarios = cls.propietarios()
+        resultado = []
+        total = Decimal('0')
+        for indice, propietario in enumerate(propietarios):
+            if indice < len(cls.CLAVES_PARTICIPACION):
+                porcentaje = cls._parametro(
+                    cls.CLAVES_PARTICIPACION[indice], Decimal('50')
+                )
+            else:
+                porcentaje = Decimal('0')
+            monto = (
+                disponible * porcentaje / Decimal('100')
+            ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            resultado.append({
+                'id': propietario.id,
+                'nombre': propietario.nombre,
+                'porcentaje': cls._float(porcentaje),
+                'monto_disponible': cls._float(monto),
+            })
+            total += porcentaje
+        return {
+            'propietarios': resultado,
+            'total_porcentaje': cls._float(total),
+            'valido': total == Decimal('100'),
+        }
+
+    @classmethod
+    def _utilidad_acumulada(cls, desde, hasta, incluir_historial, tasa):
+        inicio = parse_fecha(desde)
+        fin = parse_fecha(hasta)
+        if inicio and fin and inicio > fin:
+            inicio, fin = fin, inicio
+        if not incluir_historial:
+            inicio = (
+                max(FECHA_CORTE_FINANCIERO, inicio)
+                if inicio
+                else FECHA_CORTE_FINANCIERO
+            )
+
+        pedidos = Pedido.objects.filter(
+            cliente__isnull=False,
+            estado__nombre='Entregado',
+            fecha_entrega_real__isnull=False,
+        )
+        if inicio:
+            pedidos = pedidos.filter(fecha_entrega_real__date__gte=inicio)
+        if fin:
+            pedidos = pedidos.filter(fecha_entrega_real__date__lte=fin)
+
+        parametros = _parametros_para_costeador()
+        ingresos = Decimal('0')
+        costos = Decimal('0')
+        for pedido in pedidos.select_related('libro', 'estado'):
+            ingreso = (
+                cls._decimal(pedido.precio_venta)
+                - cls._decimal(pedido.descuento_aplicado)
+                - cls._decimal(pedido.bono_fidelidad_aplicado)
+            )
+            costo = cls._decimal(
+                CosteadorPedido(
+                    pedido, tasa_cambio=tasa, parametros=parametros
+                ).calcular()['costo_total']
+            )
+            ingresos += ingreso
+            costos += costo
+
+        gastos = Decimal('0')
+        egresos = (
+            movimientos_caja(inicio, fin)
+            .filter(tipo='EGRESO')
+            .exclude(Q_NO_GASTO_OPERATIVO)
+        )
+        for movimiento in egresos:
+            gastos += cls._cup(movimiento.monto, movimiento.moneda, tasa)
+
+        return ingresos, costos, gastos
+
+    @classmethod
+    def _distribuciones(cls, desde, hasta, incluir_historial):
+        inicio = parse_fecha(desde)
+        fin = parse_fecha(hasta)
+        if inicio and fin and inicio > fin:
+            inicio, fin = fin, inicio
+        if not incluir_historial:
+            inicio = (
+                max(FECHA_CORTE_FINANCIERO, inicio)
+                if inicio
+                else FECHA_CORTE_FINANCIERO
+            )
+
+        total = Decimal('0')
+        retiros = RetiroUtilidad.objects.all()
+        if inicio:
+            retiros = retiros.filter(fecha__date__gte=inicio)
+        if fin:
+            retiros = retiros.filter(fecha__date__lte=fin)
+        for retiro in retiros:
+            total += cls._decimal(retiro.monto_cup_equivalente)
+
+        pagos = PagoNomina.objects.filter(tipo='UTILIDADES')
+        if inicio:
+            pagos = pagos.filter(fecha__gte=inicio)
+        if fin:
+            pagos = pagos.filter(fecha__lte=fin)
+        for pago in pagos:
+            total += cls._cup(
+                pago.monto_pagado,
+                pago.moneda,
+                cls._decimal(pago.tasa_aplicada, Decimal('1')) or Decimal('1'),
+            )
+        return total
+
+    @classmethod
+    def calcular(cls, desde=None, hasta=None, incluir_historial=False):
+        tasa, _ = tasa_cambio()
+        monedas = resumen_monedas(
+            desde, hasta, incluir_historial=incluir_historial
+        )
+        liquidez_real, _ = liquidez_real_data(monedas, tasa)
+        saldo_cup = cls._decimal(liquidez_real['saldo_cup'])
+        saldo_usd = cls._decimal(liquidez_real['saldo_usd'])
+        efectivo_cup = cls._decimal(liquidez_real['total_cup'])
+
+        deudas = cls._decimal(deuda_proveedores_detalle()['servicios_impagos'])
+        hoy = timezone.localdate()
+        inicio_mes = hoy.replace(day=1)
+        salarios_brutos = sum(
+            (cls._decimal(empleado.salario_base) for empleado in Empleado.objects.filter(activo=True)),
+            Decimal('0'),
+        )
+        salarios_pagados = Decimal('0')
+        for pago in PagoNomina.objects.filter(
+            tipo='SALARIO', fecha__gte=inicio_mes, fecha__lte=hoy
+        ):
+            salarios_pagados += cls._cup(
+                pago.monto_pagado,
+                pago.moneda,
+                cls._decimal(pago.tasa_aplicada, Decimal('1')) or Decimal('1'),
+            )
+        salarios_pendientes = max(Decimal('0'), salarios_brutos - salarios_pagados)
+        gasto_fijo = cls._parametro(cls.CLAVE_GASTO_FIJO, Decimal('0'))
+        obligaciones = deudas + salarios_pendientes + gasto_fijo
+
+        reserva_porcentaje = cls._parametro(cls.CLAVE_RESERVA, Decimal('50'))
+        reserva = obligaciones * reserva_porcentaje / Decimal('100')
+        obligaciones_ajustadas = obligaciones + reserva
+
+        ingresos, costos, gastos = cls._utilidad_acumulada(
+            desde, hasta, incluir_historial, tasa
+        )
+        distribuciones = cls._distribuciones(desde, hasta, incluir_historial)
+        utilidad_acumulada = ingresos - costos - gastos - distribuciones
+        utilidad_retirable = max(
+            Decimal('0'),
+            min(efectivo_cup - obligaciones_ajustadas, utilidad_acumulada),
+        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+        return {
+            'utilidad_retirable': cls._float(utilidad_retirable),
+            'efectivo': {
+                'saldo_cup': cls._float(saldo_cup),
+                'saldo_usd': cls._float(saldo_usd),
+                'tasa_cambio': float(tasa),
+                'total_cup': cls._float(efectivo_cup),
+            },
+            'obligaciones': {
+                'deuda_proveedores': cls._float(deudas),
+                'salarios_brutos': cls._float(salarios_brutos),
+                'salarios_pagados': cls._float(salarios_pagados),
+                'salarios_pendientes': cls._float(salarios_pendientes),
+                'gasto_fijo_mensual': cls._float(gasto_fijo),
+                'total': cls._float(obligaciones),
+                'reserva_porcentaje': cls._float(reserva_porcentaje),
+                'reserva': cls._float(reserva),
+                'total_con_reserva': cls._float(obligaciones_ajustadas),
+            },
+            'utilidad_acumulada': {
+                'ingresos': cls._float(ingresos),
+                'costos_produccion': cls._float(costos),
+                'gastos_operativos': cls._float(gastos),
+                'distribuciones': cls._float(distribuciones),
+                'total': cls._float(utilidad_acumulada),
+            },
+            'participaciones': cls.participaciones(utilidad_retirable),
+        }
+
+    @classmethod
+    @transaction.atomic
+    def registrar(
+        cls,
+        propietario_id,
+        importe,
+        moneda='CUP',
+        metodo='EFECTIVO',
+        observaciones='',
+        tasa_cambio_aplicada=None,
+    ):
+        from core.models import Parametro
+        from finanzas.services import ServicioFinanzas
+
+        bloqueo = Parametro.objects.select_for_update().filter(
+            clave=cls.CLAVE_RESERVA
+        ).first()
+        if bloqueo is None:
+            raise ValueError('Falta el parámetro de reserva de seguridad.')
+        MovimientoCaja.objects.select_for_update().filter(
+            moneda__in=['CUP', 'USD']
+        ).count()
+
+        propietario = Empleado.objects.select_for_update().filter(
+            pk=propietario_id, activo=True, cargo='GERENTE'
+        ).first()
+        if propietario is None:
+            raise ValueError('El propietario no existe o no está activo.')
+
+        monto, monto_cup, moneda, tasa_pago = ServicioFinanzas.normalizar_pago(
+            importe, moneda, tasa_cambio_aplicada
+        )
+        calculo = cls.calcular(incluir_historial=True)
+        participacion = next(
+            (
+                fila
+                for fila in calculo['participaciones']['propietarios']
+                if fila['id'] == propietario.id
+            ),
+            None,
+        )
+        if participacion is None:
+            raise ValueError('El propietario no tiene participación configurada.')
+        disponible = cls._decimal(participacion['monto_disponible'])
+        if monto_cup > disponible:
+            raise ValueError(
+                'El retiro supera la utilidad disponible de '
+                f'{propietario.nombre}: {disponible} CUP.'
+            )
+
+        retiro = RetiroUtilidad.objects.create(
+            fecha=timezone.now(),
+            propietario=propietario,
+            importe=monto,
+            moneda=moneda,
+            tasa_cambio=tasa_pago or Decimal('1'),
+            monto_cup_equivalente=monto_cup,
+            metodo=metodo,
+            observaciones=observaciones or '',
+        )
+        MovimientoCaja.objects.create(
+            tipo='EGRESO',
+            categoria='RETIRO_UTILIDADES',
+            monto=monto,
+            moneda=moneda,
+            metodo=metodo,
+            concepto=f'Retiro de utilidades - {propietario.nombre}',
+        )
+        return retiro
+
+
+def dashboard_distribucion_utilidades(desde=None, hasta=None, incluir_historial=False):
+    calculo = ServicioUtilidadRetirable.calcular(desde, hasta, incluir_historial)
+    inicio = parse_fecha(desde)
+    fin = parse_fecha(hasta)
+
+    retiros = RetiroUtilidad.objects.select_related('propietario')
+    if inicio:
+        retiros = retiros.filter(fecha__date__gte=inicio)
+    if fin:
+        retiros = retiros.filter(fecha__date__lte=fin)
+
+    historial = []
+    for retiro in retiros:
+        historial.append({
+            'id': retiro.id,
+            'origen': 'RetiroUtilidad',
+            'fecha': retiro.fecha.isoformat(),
+            'propietario_id': retiro.propietario_id,
+            'propietario': retiro.propietario.nombre,
+            'importe': ServicioUtilidadRetirable._float(retiro.importe),
+            'moneda': retiro.moneda,
+            'tasa_cambio': float(retiro.tasa_cambio),
+            'monto_cup_equivalente': ServicioUtilidadRetirable._float(
+                retiro.monto_cup_equivalente
+            ),
+            'metodo': retiro.metodo,
+            'observaciones': retiro.observaciones,
+        })
+
+    pagos = PagoNomina.objects.filter(tipo='UTILIDADES')
+    if inicio:
+        pagos = pagos.filter(fecha__gte=inicio)
+    if fin:
+        pagos = pagos.filter(fecha__lte=fin)
+    for pago in pagos.select_related('empleado'):
+        tasa_pago = (
+            ServicioUtilidadRetirable._decimal(pago.tasa_aplicada, Decimal('1'))
+            or Decimal('1')
+        )
+        historial.append({
+            'id': pago.id,
+            'origen': 'PagoNomina',
+            'fecha': pago.fecha.isoformat(),
+            'propietario_id': pago.empleado_id,
+            'propietario': pago.empleado.nombre,
+            'importe': ServicioUtilidadRetirable._float(pago.monto_pagado),
+            'moneda': pago.moneda,
+            'tasa_cambio': float(tasa_pago),
+            'monto_cup_equivalente': ServicioUtilidadRetirable._float(
+                ServicioUtilidadRetirable._cup(pago.monto_pagado, pago.moneda, tasa_pago)
+            ),
+            'metodo': 'EFECTIVO',
+            'observaciones': pago.notas,
+        })
+
+    historial.sort(key=lambda fila: fila['fecha'], reverse=True)
+    total_retirado = sum(
+        (ServicioUtilidadRetirable._decimal(fila['monto_cup_equivalente']) for fila in historial),
+        Decimal('0'),
+    )
+
+    return {
+        'kpis': {
+            'utilidad_retirable': calculo['utilidad_retirable'],
+            'efectivo_cup': calculo['efectivo']['total_cup'],
+            'obligaciones_cup': calculo['obligaciones']['total_con_reserva'],
+            'salarios_pendientes_cup': calculo['obligaciones']['salarios_pendientes'],
+            'reserva_cup': calculo['obligaciones']['reserva'],
+            'utilidad_acumulada_cup': calculo['utilidad_acumulada']['total'],
+            'total_retirado_cup': ServicioUtilidadRetirable._float(total_retirado),
+        },
+        'desglose': calculo,
+        'participaciones': calculo['participaciones'],
+        'historial': historial,
+        'parametros': {
+            'porcentaje_reserva_seguridad': calculo['obligaciones']['reserva_porcentaje'],
+            'gasto_operativo_fijo_mensual': calculo['obligaciones']['gasto_fijo_mensual'],
+            'tasa_cambio': calculo['efectivo']['tasa_cambio'],
+            'participacion_dueno_1': ServicioUtilidadRetirable._float(
+                ServicioUtilidadRetirable._parametro(
+                    ServicioUtilidadRetirable.CLAVES_PARTICIPACION[0], Decimal('50')
+                )
+            ),
+            'participacion_dueno_2': ServicioUtilidadRetirable._float(
+                ServicioUtilidadRetirable._parametro(
+                    ServicioUtilidadRetirable.CLAVES_PARTICIPACION[1], Decimal('50')
+                )
+            ),
+        },
     }

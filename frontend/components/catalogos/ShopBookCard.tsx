@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useEffect, useState, type MouseEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Gift, Heart, ShoppingBag } from "lucide-react";
+import { Heart, Plus, Share2, ShoppingBag, ShoppingCart } from "lucide-react";
 import BookImage from "@/components/libros/BookImage";
 import type { LibroPublico } from "@/lib/catalogos";
 import { money } from "@/lib/format";
+import { escribirCarrito, leerCarrito, type CarritoItem } from "@/lib/tienda";
 
 type ShopBookCardProps = {
   libro: LibroPublico;
@@ -15,6 +16,7 @@ type ShopBookCardProps = {
   onClick?: (libro: LibroPublico) => void;
   href?: string;
   compact?: boolean;
+  onIrAlCarrito?: () => void;
 };
 
 export default function ShopBookCard({
@@ -24,12 +26,82 @@ export default function ShopBookCard({
   onClick,
   href,
   compact = false,
+  onIrAlCarrito,
 }: ShopBookCardProps) {
   const reduceMotion = useReducedMotion();
-  const router = useRouter();
-  const esRegalo = favorito || Boolean(libro.descuento);
+  const [mensaje, setMensaje] = useState("");
+
+  useEffect(() => {
+    if (!mensaje) return;
+    const handle = window.setTimeout(() => setMensaje(""), 5000);
+    return () => window.clearTimeout(handle);
+  }, [mensaje]);
+
+  function handleAgregarCarrito(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (!libro.disponible) return;
+
+    const item: CarritoItem = {
+      libroId: libro.id,
+      cantidad: 1,
+      esquineros: false,
+      cantosPintados: false,
+    };
+    const carrito = leerCarrito();
+    const indice = carrito.findIndex(
+      (actual) =>
+        actual.libroId === item.libroId &&
+        actual.esquineros === item.esquineros &&
+        actual.cantosPintados === item.cantosPintados,
+    );
+
+    if (indice >= 0) {
+      const next = [...carrito];
+      next[indice] = { ...next[indice], cantidad: next[indice].cantidad + 1 };
+      escribirCarrito(next);
+    } else {
+      escribirCarrito([...carrito, item]);
+    }
+
+    setMensaje("Agregado al carrito.");
+  }
+
+  async function handleCompartir(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (!navigator.share) {
+      setMensaje("Compartir no está disponible en este navegador.");
+      return;
+    }
+
+    const datos = {
+      title: libro.titulo,
+      text: `Mira ${libro.titulo} en Vargas Editorial`,
+      url: `${window.location.origin}/catalogo/${libro.id}`,
+    };
+
+    if (navigator.canShare && !navigator.canShare(datos)) {
+      setMensaje("No se puede compartir este enlace.");
+      return;
+    }
+
+    try {
+      await navigator.share(datos);
+      setMensaje("Enlace compartido.");
+    } catch (error) {
+      if ((error as DOMException).name !== "AbortError") {
+        setMensaje("No se pudo compartir.");
+      }
+    }
+  }
 
   const targetHref = href ?? (onClick ? undefined : `/catalogo/${libro.id}`);
+  const iconoAccion = "h-[22px] w-[22px]";
+  const botonAccion =
+    "relative cursor-pointer rounded-full bg-white/95 p-3 text-slate-600 shadow-md ring-1 ring-amber-200/80 transition hover:scale-105 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40";
   const cardProps = {
     whileHover: reduceMotion ? undefined : { y: -7, scale: 1.02, rotate: -0.4 },
     whileTap: reduceMotion ? undefined : { scale: 0.98 },
@@ -39,8 +111,8 @@ export default function ShopBookCard({
       : "group relative flex cursor-pointer flex-col rounded-2xl border-2 border-red-500/70 bg-gradient-to-br from-white via-rose-50 to-emerald-50 p-3.5 text-left shadow-[0_18px_45px_-22px_rgba(0,0,0,0.85)] transition-shadow hover:shadow-[0_24px_60px_-20px_rgba(220,38,38,0.45)] focus:outline-none focus:ring-2 focus:ring-amber-300/70 sm:p-5",
   };
 
-  const content = (
-    <>
+  const contenidoPrincipal = (
+    <div className="relative flex-1">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-2xl"
@@ -61,32 +133,7 @@ export default function ShopBookCard({
         </svg>
       ) : null}
 
-      <button
-        type="button"
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onToggleFavorito(libro);
-        }}
-        className={
-          compact
-            ? "pointer-events-auto absolute right-1.5 top-1.5 z-30 rounded-full bg-white/90 p-1 text-slate-400 shadow-sm ring-1 ring-amber-200/70 transition hover:text-red-500 sm:right-3 sm:top-3 sm:p-2"
-            : "pointer-events-auto absolute right-3 top-3 z-30 rounded-full bg-white/90 p-2 text-slate-400 shadow-sm ring-1 ring-amber-200/70 transition hover:text-red-500"
-        }
-        aria-label={favorito ? "Quitar de favoritos" : "Añadir a favoritos"}
-        aria-pressed={favorito}
-      >
-        {esRegalo ? (
-          <Gift className={`${compact ? "h-3 w-3 sm:h-4 sm:w-4" : "h-4 w-4"} ${favorito ? "fill-red-500 text-red-500" : "text-emerald-600"}`} aria-hidden="true" />
-        ) : (
-          <>
-            <Heart className={`${compact ? "h-3 w-3 sm:h-4 sm:w-4" : "h-4 w-4"} text-slate-400 transition group-hover:hidden`} aria-hidden="true" />
-            <Gift className={`hidden ${compact ? "h-3 w-3 sm:h-4 sm:w-4" : "h-4 w-4"} text-red-500 group-hover:block`} aria-hidden="true" />
-          </>
-        )}
-      </button>
-
-      <div className="pointer-events-none relative z-0 flex flex-col">
+      <div className="pointer-events-none relative z-20 flex h-full flex-col">
         <BookImage
           libro={libro}
           className={
@@ -125,38 +172,121 @@ export default function ShopBookCard({
           </div>
         </div>
       </div>
-    </>
+
+      {targetHref ? (
+        <Link
+          href={targetHref}
+          className="absolute inset-0 z-30 rounded-2xl"
+          aria-label={`Ver detalle de ${libro.titulo}`}
+        >
+          <span className="sr-only">Ver detalle</span>
+        </Link>
+      ) : null}
+    </div>
+  );
+
+  const pieAcciones = (
+    <div
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+      className="pointer-events-auto relative z-40 mt-2.5 flex cursor-default flex-col gap-2 sm:mt-3"
+    >
+      {mensaje ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 shadow-sm sm:text-xs"
+        >
+          <span>{mensaje}</span>
+          {mensaje === "Agregado al carrito." ? (
+            onIrAlCarrito ? (
+              <button
+                type="button"
+                onClick={onIrAlCarrito}
+                className="shrink-0 cursor-pointer rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white transition hover:bg-emerald-700 sm:text-[11px]"
+              >
+                Ir al carrito
+              </button>
+            ) : (
+              <Link
+                href="/catalogo?tab=carrito"
+                className="shrink-0 cursor-pointer rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white transition hover:bg-emerald-700 sm:text-[11px]"
+              >
+                Ir al carrito
+              </Link>
+            )
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="flex items-center justify-center gap-2 border-t border-red-100 pt-2.5 sm:pt-3">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onToggleFavorito(libro);
+          }}
+          className={botonAccion}
+          aria-label={favorito ? "Quitar de favoritos" : "Añadir a favoritos"}
+          aria-pressed={favorito}
+        >
+          <Heart className={`${iconoAccion} ${favorito ? "fill-red-500 text-red-500" : "text-slate-400 hover:text-red-500"}`} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={handleAgregarCarrito}
+          disabled={!libro.disponible}
+          className={botonAccion}
+          aria-label="Agregar al carrito"
+          title={libro.disponible ? "Agregar al carrito" : "Libro agotado"}
+        >
+          <span className="relative block">
+            <ShoppingCart className={`${iconoAccion} text-emerald-600`} aria-hidden="true" />
+            <Plus className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-600 p-px text-white" aria-hidden="true" />
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={handleCompartir}
+          className={botonAccion}
+          aria-label="Compartir libro"
+          title="Compartir libro"
+        >
+          <Share2 className={`${iconoAccion} text-sky-600`} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 
   return (
     <motion.article
-      role="button"
-      tabIndex={0}
-      onClick={() => {
-        if (onClick) {
-          onClick(libro);
-          return;
-        }
-        if (targetHref) router.push(targetHref);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          if (onClick) {
-            onClick(libro);
-            return;
-          }
-          if (targetHref) router.push(targetHref);
-        }
-      }}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={
+        onClick
+          ? (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onClick(libro);
+            }
+          : undefined
+      }
+      onKeyDown={
+        onClick
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                onClick(libro);
+              }
+            }
+          : undefined
+      }
       {...cardProps}
     >
-      {targetHref ? (
-        <Link href={targetHref} className="absolute inset-0 z-10 rounded-2xl" aria-label={`Ver detalle de ${libro.titulo}`}>
-          <span className="sr-only">Ver detalle</span>
-        </Link>
-      ) : null}
-      {content}
+      {contenidoPrincipal}
+      {pieAcciones}
     </motion.article>
   );
 }
