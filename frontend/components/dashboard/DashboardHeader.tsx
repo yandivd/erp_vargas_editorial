@@ -6,6 +6,7 @@ import {
   BookOpen,
   Bot,
   CalendarRange,
+  CircleDollarSign,
   Filter,
   Gift,
   LayoutGrid,
@@ -26,6 +27,7 @@ import { formatDate, periodLabel } from "@/lib/format";
 
 const tabIcons: Record<DashboardTab, LucideIcon> = {
   resumen: TrendingUp,
+  finanzas: CircleDollarSign,
   produccion: BookOpen,
   clientes: Users,
   fidelidad: Gift,

@@ -1,5 +1,6 @@
 export type DashboardTab =
   | "resumen"
+  | "finanzas"
   | "produccion"
   | "clientes"
   | "fidelidad"
@@ -104,6 +105,12 @@ export type TendenciaMes = {
   gastos: number;
 };
 
+export type VentaMensual = {
+  mes: string;
+  pedidos: number;
+  dinero: number;
+};
+
 export type ProyeccionMes = {
   mes: string;
   ingresos: number;
@@ -120,6 +127,30 @@ export type FlujoDineroMes = {
   mes: string;
   entradas: number;
   salidas: number;
+};
+
+export type GastoCajaLibroMes = {
+  mes: string;
+  gasto_caja: number;
+  gasto_libros: number;
+  pendiente: number;
+};
+
+export type GastoCajaLibroMaterial = {
+  material_id: number | null;
+  material: string;
+  unidad: string;
+  serie: GastoCajaLibroMes[];
+  totales: {
+    gasto_caja: number;
+    gasto_libros: number;
+    pendiente: number;
+  };
+};
+
+export type GastoCajaVsGastoLibros = {
+  resumen: GastoCajaLibroMes[];
+  materiales: GastoCajaLibroMaterial[];
 };
 
 export type TendenciaMensual = IngresoGastoMes & {
@@ -189,6 +220,8 @@ export type DashboardResumen = {
   categorias_gastos: DesgloseIngreso[];
   costo_unitario: CostoUnitario[];
   tendencia: TendenciaMes[];
+  ventas_mensuales: VentaMensual[];
+  gasto_caja_vs_gasto_libros: GastoCajaVsGastoLibros;
   ingresos_vs_gastos: IngresoGastoMes[];
   flujo_dinero_real: FlujoDineroMes[];
   tendencia_mensual: TendenciaMensual[];
@@ -228,15 +261,6 @@ export type RankingLibro = {
   ventas: number;
 };
 
-export type LibroReciente = {
-  id: number;
-  titulo: string;
-  autor: string;
-  fecha: string;
-  pedidos: number;
-  clientes: number;
-};
-
 export type PedidosMesSerie = {
   label: string;
   data: number[];
@@ -272,7 +296,6 @@ export type DashboardProduccion = {
   kpis: ProduccionKpis;
   top10_data: TopLibro[];
   ranking_data: RankingLibro[];
-  recientes_data: LibroReciente[];
   comportamiento_pedidos_mes: ComportamientoPedidoMes[];
   tiempos_por_estado: TiempoEstado[];
   pedidos_estancados_data: PedidoEstancado[];
@@ -318,6 +341,42 @@ export type DashboardClientes = {
   frecuencia_data: FrecuenciaData;
   clientes_vip_lista: ClienteResumen[];
   clientes_riesgo_lista: ClienteResumen[];
+};
+
+export type LiquidezReal = {
+  origen: "arqueo" | "sistema";
+  saldo_cup: number;
+  efectivo_cup: number;
+  transferencia_cup: number;
+  saldo_usd: number;
+  usd_equiv_cup: number;
+  total_cup: number;
+  saldo_sistema_cup: number;
+  saldo_sistema_usd: number;
+  diferencia_cup: number;
+  fecha_ultimo_arqueo: string | null;
+};
+
+export type FinanzasKpis = {
+  total_ingresos: number;
+  total_gastos: number;
+  utilidades: number;
+  margen_ganancia: number;
+  total_recaudado_ventas: number;
+  ganancia_promedio_pedido: number;
+  pendientes_por_cobrar: number;
+  pasivos: number;
+  dinero_proyectado: number;
+  efectivo_arqueo: number;
+  liquidez_estado: "perfecta" | "comprometida" | "riesgo";
+  liquidez_mensaje: string;
+};
+
+export type DashboardFinanzas = {
+  meta?: DashboardMeta;
+  kpis: FinanzasKpis;
+  tendencia_mensual: TendenciaMensual[];
+  liquidez_real: LiquidezReal;
 };
 
 export type FidelidadKpis = {
@@ -430,6 +489,7 @@ export type DashboardLeads = {
 
 export type DashboardData =
   | DashboardResumen
+  | DashboardFinanzas
   | DashboardProduccion
   | DashboardClientes
   | DashboardFidelidad
@@ -437,6 +497,7 @@ export type DashboardData =
 
 export const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
   { id: "resumen", label: "Resumen" },
+  { id: "finanzas", label: "Finanzas" },
   { id: "produccion", label: "Producción" },
   { id: "clientes", label: "Clientes" },
   { id: "fidelidad", label: "Fidelidad" },
@@ -446,6 +507,7 @@ export const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
 export function isDashboardTab(value: string | undefined): value is DashboardTab {
   return (
     value === "resumen" ||
+    value === "finanzas" ||
     value === "produccion" ||
     value === "clientes" ||
     value === "fidelidad" ||

@@ -7,6 +7,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
   LabelList,
   Legend,
   Line,
@@ -22,6 +23,7 @@ import {
 import type {
   ComportamientoPedidoMes,
   ComposicionIngresos,
+  GastoCajaLibroMes,
   DesgloseIngreso,
   DistribucionSellos,
   FlujoDineroMes,
@@ -38,6 +40,7 @@ import type {
   TiempoEstado,
   TipoCliente,
   TopLibro,
+  VentaMensual,
 } from "@/lib/dashboard";
 import { money } from "@/lib/format";
 
@@ -65,6 +68,13 @@ function EmptyChart({ message = "Sin datos" }: { message?: string }) {
 }
 
 function tooltipMoney(value: unknown) {
+  return money(Number(value ?? 0));
+}
+
+function tooltipVentasMensuales(value: unknown, name: unknown) {
+  if (name === "Pedidos") {
+    return Number(value ?? 0);
+  }
   return money(Number(value ?? 0));
 }
 
@@ -146,6 +156,49 @@ export function IncomeBreakdownChart({
   );
 }
 
+export function LiquidezRealChart({ data }: { data: DesgloseIngreso[] }) {
+  const total = data.reduce((acc, item) => acc + Number(item.total || 0), 0);
+  if (!data.length || total <= 0) {
+    return <EmptyChart message="Sin liquidez registrada" />;
+  }
+
+  const chartData = data.map((item) => ({
+    ...item,
+    etiqueta: `${item.categoria} · ${(Number(item.total || 0) / total * 100).toFixed(1)}%`,
+  }));
+  const colores: Record<string, string> = {
+    Efectivo: '#10b981',
+    Transferencia: '#3b82f6',
+    USD: '#f59e0b',
+  };
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <PieChart>
+        <Pie
+          data={chartData}
+          dataKey="total"
+          nameKey="etiqueta"
+          innerRadius={55}
+          outerRadius={90}
+          paddingAngle={2}
+          labelLine={false}
+          label={({ percent }) => `${((percent ?? 0) * 100).toFixed(1)}%`}
+        >
+          {chartData.map((entry, index) => (
+            <Cell
+              key={`${entry.categoria}-${index}`}
+              fill={colores[entry.categoria] ?? chartColors[index % chartColors.length]}
+            />
+          ))}
+        </Pie>
+        <Tooltip formatter={tooltipMoney} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
 export function TrendChart({ data }: { data: TendenciaMes[] }) {
   if (!data.length) {
     return <EmptyChart />;
@@ -178,6 +231,116 @@ export function TrendChart({ data }: { data: TendenciaMes[] }) {
           dot={false}
         />
       </AreaChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function VentasMensualesChart({ data }: { data: VentaMensual[] }) {
+  if (!data.length) {
+    return <EmptyChart message="Sin ventas en el período seleccionado" />;
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+        <XAxis dataKey="mes" tick={axisTick} />
+        <YAxis
+          yAxisId="dinero"
+          tick={axisTick}
+          width={70}
+          tickFormatter={(value) => money(Number(value))}
+        />
+        <YAxis
+          yAxisId="pedidos"
+          orientation="right"
+          tick={axisTick}
+          width={40}
+          allowDecimals={false}
+        />
+        <Tooltip formatter={tooltipVentasMensuales} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        <Line
+          yAxisId="pedidos"
+          type="monotone"
+          dataKey="pedidos"
+          name="Pedidos"
+          stroke="#3b82f6"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 4 }}
+        />
+        <Line
+          yAxisId="dinero"
+          type="monotone"
+          dataKey="dinero"
+          name="Ingresos reconocidos"
+          stroke="#10b981"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 4 }}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function GastoCajaVsGastoLibrosChart({
+  data,
+}: {
+  data: GastoCajaLibroMes[];
+}) {
+  if (!data.length) {
+    return (
+      <EmptyChart message="Sin gastos ni consumos en el período seleccionado" />
+    );
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <ComposedChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+        <XAxis dataKey="mes" tick={axisTick} />
+        <YAxis
+          yAxisId="mensual"
+          tick={axisTick}
+          width={70}
+          tickFormatter={(value) => money(Number(value))}
+        />
+        <YAxis
+          yAxisId="pendiente"
+          orientation="right"
+          tick={axisTick}
+          width={70}
+          tickFormatter={(value) => money(Number(value))}
+        />
+        <Tooltip formatter={tooltipMoney} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        <Bar
+          yAxisId="mensual"
+          dataKey="gasto_caja"
+          name="Gasto en caja"
+          fill="#ef4444"
+          radius={[3, 3, 0, 0]}
+        />
+        <Bar
+          yAxisId="mensual"
+          dataKey="gasto_libros"
+          name="Gasto en libros"
+          fill="#f59e0b"
+          radius={[3, 3, 0, 0]}
+        />
+        <Line
+          yAxisId="pendiente"
+          type="monotone"
+          dataKey="pendiente"
+          name="Pendiente por imputar"
+          stroke="#3b82f6"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 4 }}
+        />
+      </ComposedChart>
     </ResponsiveContainer>
   );
 }

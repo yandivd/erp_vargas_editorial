@@ -46,6 +46,12 @@ export type ClienteDetail = ClienteListItem & {
   historial_pedidos: PedidoListItem[];
 };
 
+export type ClienteDistribucion = {
+  provincia: string;
+  municipio: string;
+  total: number;
+};
+
 const BADGE_COLORS: Record<string, string> = {
   danger: "border-red-200 bg-red-50 text-red-700",
   secondary: "border-slate-200 bg-slate-50 text-slate-600",
