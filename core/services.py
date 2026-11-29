@@ -1116,6 +1116,58 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
     ]
 
     inicio_efectivo = _inicio_efectivo(desde, incluir_historial)
+    referencia_mes = (hasta or desde or hoy).replace(day=1)
+    anios_grafico = [
+        referencia_mes.year,
+        referencia_mes.year - 1,
+        referencia_mes.year - 2,
+    ]
+
+    def _ventana_meses(desplazamiento):
+        fin = (referencia_mes.year - desplazamiento) * 12 + referencia_mes.month - 1
+        inicio = fin - 11
+        return [
+            date((inicio + indice) // 12, (inicio + indice) % 12 + 1, 1)
+            for indice in range(12)
+        ]
+
+    ventanas_meses = {
+        anio: _ventana_meses(desplazamiento)
+        for desplazamiento, anio in enumerate(anios_grafico)
+    }
+    inicio_consulta = min(meses[0] for meses in ventanas_meses.values())
+    fin_ventana = max(meses[-1] for meses in ventanas_meses.values())
+    fin_consulta = (
+        date(fin_ventana.year + 1, 1, 1)
+        if fin_ventana.month == 12
+        else date(fin_ventana.year, fin_ventana.month + 1, 1)
+    ) - timedelta(days=1)
+    pedidos_creados = Pedido.objects.filter(
+        fecha_pedido__date__gte=inicio_consulta,
+        fecha_pedido__date__lte=fin_consulta,
+    )
+
+    conteos_por_ventana = {
+        anio: {mes: 0 for mes in meses}
+        for anio, meses in ventanas_meses.items()
+    }
+    for fecha_pedido in pedidos_creados.values_list('fecha_pedido', flat=True):
+        mes = _mes_de_fecha(fecha_pedido)
+        for anio, conteos in conteos_por_ventana.items():
+            if mes in conteos:
+                conteos[mes] += 1
+
+    anio_actual = anios_grafico[0]
+    pedidos_creados_por_mes_data = []
+    for indice, mes_actual in enumerate(ventanas_meses[anio_actual]):
+        fila = {'mes': mes_actual.strftime('%b %Y')}
+        for anio in anios_grafico:
+            fila[str(anio)] = conteos_por_ventana[anio][
+                ventanas_meses[anio][indice]
+            ]
+        fila['pedidos'] = fila[str(anio_actual)]
+        pedidos_creados_por_mes_data.append(fila)
+
     inicio_base = None if incluir_historial else FECHA_CORTE_FINANCIERO
     fin_base = desde - timedelta(days=1) if desde else None
 
@@ -1797,6 +1849,8 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
         'costo_unitario': costo_unitario,
         'tendencia': tendencia_data,
         'ventas_mensuales': ventas_mensuales_data,
+        'pedidos_creados_por_mes': pedidos_creados_por_mes_data,
+        'pedidos_creados_anios': anios_grafico,
         'gasto_caja_vs_gasto_libros': gasto_caja_vs_gasto_libros,
         'ingresos_vs_gastos': ingresos_vs_gastos_data,
         'flujo_dinero_real': flujo_dinero_real_data,

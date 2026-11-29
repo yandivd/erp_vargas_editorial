@@ -111,6 +111,12 @@ export type VentaMensual = {
   dinero: number;
 };
 
+export type PedidosCreadosMes = {
+  mes: string;
+  pedidos: number;
+  [anio: string]: string | number;
+};
+
 export type ProyeccionMes = {
   mes: string;
   ingresos: number;
@@ -221,6 +227,8 @@ export type DashboardResumen = {
   costo_unitario: CostoUnitario[];
   tendencia: TendenciaMes[];
   ventas_mensuales: VentaMensual[];
+  pedidos_creados_por_mes: PedidosCreadosMes[];
+  pedidos_creados_anios: number[];
   gasto_caja_vs_gasto_libros: GastoCajaVsGastoLibros;
   ingresos_vs_gastos: IngresoGastoMes[];
   flujo_dinero_real: FlujoDineroMes[];
