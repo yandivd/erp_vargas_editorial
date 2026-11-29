@@ -8,6 +8,7 @@ from .services import (
     FECHA_CORTE_FINANCIERO,
     REFERENCIA_CORTE_FINANCIERO,
     dashboard_clientes,
+    dashboard_distribucion_utilidades,
     dashboard_fidelidad,
     dashboard_finanzas,
     dashboard_leads,
@@ -18,7 +19,7 @@ from .services import (
 )
 
 
-DASHBOARD_CACHE_VERSION = 24
+DASHBOARD_CACHE_VERSION = 27
 DASHBOARD_CACHE_TTL = 300
 
 
@@ -55,6 +56,10 @@ def _calcular_dashboard_data(tab, desde, hasta, modo):
         data = dashboard_finanzas(
             desde, hasta, incluir_historial=incluir_historial
         )
+    elif tab == 'distribucion_utilidades':
+        data = dashboard_distribucion_utilidades(
+            desde, hasta, incluir_historial=incluir_historial
+        )
     elif tab == 'produccion':
         data = dashboard_produccion(desde, hasta)
     elif tab == 'fidelidad':
@@ -76,7 +81,15 @@ def _calcular_dashboard_data(tab, desde, hasta, modo):
 
 
 def obtener_dashboard_data(tab, desde_str='', hasta_str='', modo=''):
-    if tab not in ('resumen', 'finanzas', 'produccion', 'clientes', 'fidelidad', 'leads'):
+    if tab not in (
+        'resumen',
+        'finanzas',
+        'produccion',
+        'clientes',
+        'fidelidad',
+        'leads',
+        'distribucion_utilidades',
+    ):
         raise ValueError('Tab no válida')
 
     desde, hasta, modo = normalizar_periodo(desde_str, hasta_str, modo)

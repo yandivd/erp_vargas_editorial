@@ -43,6 +43,15 @@ const PREFETCH_TABS = DASHBOARD_TABS.map((item) => item.id).filter(
   (id) => id !== "leads",
 );
 
+const DASHBOARD_ENDPOINTS: Record<DashboardTab, string> = {
+  resumen: "resumen",
+  finanzas: "finanzas",
+  produccion: "produccion",
+  clientes: "clientes",
+  fidelidad: "fidelidad",
+  leads: "leads",
+};
+
 function cacheKey(
   tab: DashboardTab,
   desde: string,
@@ -125,7 +134,7 @@ export default function DashboardTabsClient({
       const queryString = query.toString();
 
       const request = apiFetch<DashboardData>(
-        `dashboard/${target}${queryString ? `?${queryString}` : ""}`,
+        `dashboard/${DASHBOARD_ENDPOINTS[target]}${queryString ? `?${queryString}` : ""}`,
       )
         .then((data) => {
           setDataByKey((previous) => ({ ...previous, [key]: data }));

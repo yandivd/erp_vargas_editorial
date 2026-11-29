@@ -9,6 +9,7 @@ import {
   Book,
   BookOpen,
   Gift,
+  HandCoins,
   HardDrive,
   History,
   LayoutGrid,
@@ -85,6 +86,7 @@ const sections: NavSection[] = [
       { href: "/finanzas/arqueos", label: "Arqueos", icon: History },
       { href: "/finanzas/divisas", label: "Divisas (USD)", icon: ArrowRightLeft },
       { href: "/finanzas/activos", label: "Activos fijos", icon: HardDrive },
+      { href: "/distribucion-utilidades", label: "Distribución de Utilidades", icon: HandCoins },
     ],
   },
   {
