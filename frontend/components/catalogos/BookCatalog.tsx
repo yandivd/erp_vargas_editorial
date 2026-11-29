@@ -18,6 +18,7 @@ type BookCatalogProps = {
   onBookClick?: (book: LibroPublico) => void;
   favoritos: Set<number>;
   onToggleFavorito: (book: LibroPublico) => void;
+  onIrAlCarrito?: () => void;
   mostrarBuscador?: boolean;
 };
 
@@ -51,6 +52,7 @@ export default function BookCatalog({
   onBookClick,
   favoritos,
   onToggleFavorito,
+  onIrAlCarrito,
   mostrarBuscador = true,
 }: BookCatalogProps) {
   const hasBooks = books.length > 0;
@@ -122,6 +124,7 @@ export default function BookCatalog({
                 favorito={favoritos.has(book.id)}
                 onToggleFavorito={onToggleFavorito}
                 href={`/catalogo/${book.id}`}
+                onIrAlCarrito={onIrAlCarrito}
                 compact
               />
             ))}

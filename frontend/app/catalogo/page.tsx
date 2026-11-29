@@ -407,7 +407,7 @@ export default function CatalogoPage() {
                   <div className="flex gap-3 sm:gap-4" style={{ minWidth: "max-content" }}>
                     {recomendados.map((libro) => (
                       <div key={libro.id} className="w-[220px] shrink-0 snap-start sm:w-[260px] lg:w-[280px]">
-                        <ShopBookCard libro={libro} favorito={favoritosSet.has(libro.id)} onToggleFavorito={handleToggleFavorito} href={`/catalogo/${libro.id}`} />
+                        <ShopBookCard libro={libro} favorito={favoritosSet.has(libro.id)} onToggleFavorito={handleToggleFavorito} href={`/catalogo/${libro.id}`} onIrAlCarrito={() => setCarritoAbierto(true)} />
                       </div>
                     ))}
                   </div>
@@ -441,7 +441,7 @@ export default function CatalogoPage() {
                   <div className="flex gap-3 sm:gap-4" style={{ minWidth: "max-content" }}>
                     {masVendidos.map((libro) => (
                       <div key={libro.id} className="w-[220px] shrink-0 snap-start sm:w-[260px] lg:w-[280px]">
-                        <ShopBookCard libro={libro} favorito={favoritosSet.has(libro.id)} onToggleFavorito={handleToggleFavorito} href={`/catalogo/${libro.id}`} />
+                        <ShopBookCard libro={libro} favorito={favoritosSet.has(libro.id)} onToggleFavorito={handleToggleFavorito} href={`/catalogo/${libro.id}`} onIrAlCarrito={() => setCarritoAbierto(true)} />
                       </div>
                     ))}
                   </div>
@@ -464,6 +464,7 @@ export default function CatalogoPage() {
               sentinelRef={sentinelRef}
               favoritos={favoritosSet}
               onToggleFavorito={handleToggleFavorito}
+              onIrAlCarrito={() => setCarritoAbierto(true)}
               mostrarBuscador={false}
             />
           </div>
@@ -488,7 +489,7 @@ export default function CatalogoPage() {
             ) : (
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {favoritosLibros.map((libro) => (
-                  <ShopBookCard key={libro.id} libro={libro} favorito={favoritosSet.has(libro.id)} onToggleFavorito={handleToggleFavorito} href={`/catalogo/${libro.id}`} />
+                  <ShopBookCard key={libro.id} libro={libro} favorito={favoritosSet.has(libro.id)} onToggleFavorito={handleToggleFavorito} href={`/catalogo/${libro.id}`} onIrAlCarrito={() => setCarritoAbierto(true)} />
                 ))}
               </div>
             )}
