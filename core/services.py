@@ -107,6 +107,17 @@ ESTADOS_TIEMPO_ORDEN = [
     'Pendiente a Encuadernado',
 ]
 
+ESTADOS_ANTICIPOS_PROYECTADOS = ['Borrador', 'Pendiente a Anticipo']
+ESTADOS_LIQUIDACIONES_PROYECTADAS = ESTADOS_TIEMPO_ORDEN + [
+    'Listo para Entregar',
+    'En Stock',
+]
+TIPOS_SERVICIO_PROVEEDOR_PROYECTADOS = [
+    'PORTADA',
+    'ENCUADERNADO',
+    'CANTOS_PINTADOS',
+]
+
 
 def parse_fecha(valor):
     if not valor:
@@ -3879,4 +3890,324 @@ def dashboard_distribucion_utilidades(desde=None, hasta=None, incluir_historial=
                 )
             ),
         },
+    }
+
+
+def proyeccion_flujo_caja_4_semanas(desde=None, hasta=None, incluir_historial=False):
+    from core.models import Parametro
+
+    def _decimal(valor):
+        if valor in (None, ''):
+            return Decimal('0')
+        try:
+            return Decimal(str(valor))
+        except (InvalidOperation, TypeError, ValueError):
+            return Decimal('0')
+
+    def _float(valor):
+        return float(
+            _decimal(valor).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        )
+
+    def _fecha_local(valor):
+        if not valor:
+            return None
+        try:
+            return timezone.localtime(valor).date()
+        except (TypeError, ValueError):
+            return valor.date() if hasattr(valor, 'date') else None
+
+    hoy = timezone.localdate()
+    inicio = hoy
+    fin = hoy + timedelta(days=27)
+    tasa, advertencia_tasa = tasa_cambio()
+    parametros = _parametros_para_costeador()
+    monedas = resumen_monedas(None, None, incluir_historial=True)
+    liquidez_real, _ = liquidez_real_data(monedas, tasa)
+    saldo_inicial = _decimal(liquidez_real['total_cup'])
+
+    semanas = []
+    for indice in range(4):
+        semana_desde = inicio + timedelta(days=7 * indice)
+        semana_hasta = semana_desde + timedelta(days=6)
+        semanas.append({
+            'numero': indice + 1,
+            'semana': f'Semana {indice + 1}',
+            'desde': semana_desde.isoformat(),
+            'hasta': semana_hasta.isoformat(),
+            'anticipos': Decimal('0'),
+            'liquidaciones': Decimal('0'),
+            'materiales': Decimal('0'),
+            'proveedores': Decimal('0'),
+            'gastos_fijos': Decimal('0'),
+            'sueldo_dueno': Decimal('0'),
+            'pedidos_anticipo': 0,
+            'pedidos_liquidacion': 0,
+            'pedidos_produccion': 0,
+            'servicios_proveedor': 0,
+        })
+
+    def _indice_semana(fecha):
+        if not fecha:
+            return None
+        dias = (fecha - inicio).days
+        if dias < 0 or dias > 27:
+            return None
+        return min(dias // 7, 3)
+
+    pedidos_entrega = list(
+        Pedido.objects.filter(
+            cliente__isnull=False,
+            es_historico=False,
+            fecha_entrega_prometida__gte=inicio,
+            fecha_entrega_prometida__lte=fin,
+        )
+        .exclude(estado__es_final=True)
+        .select_related('libro', 'estado')
+    )
+    for pedido in pedidos_entrega:
+        indice = _indice_semana(pedido.fecha_entrega_prometida)
+        if indice is None:
+            continue
+        estado = pedido.estado.nombre
+        if estado in ESTADOS_ANTICIPOS_PROYECTADOS:
+            semanas[indice]['anticipos'] += _decimal(pedido.precio_venta) / Decimal('2')
+            semanas[indice]['pedidos_anticipo'] += 1
+        else:
+            semanas[indice]['liquidaciones'] += _decimal(pedido.saldo_pendiente)
+            semanas[indice]['pedidos_liquidacion'] += 1
+
+    pedidos_produccion = (
+        Pedido.objects.filter(
+            cliente__isnull=False,
+            es_historico=False,
+            estado__es_final=False,
+            estado__nombre__in=ESTADOS_TIEMPO_ORDEN,
+        )
+        .select_related('libro', 'estado')
+    )
+    for pedido in pedidos_produccion:
+        fecha_entrada = (
+            HistorialEstado.objects.filter(
+                pedido=pedido,
+                estado_nuevo__nombre='Pendiente a impresión',
+            )
+            .order_by('fecha')
+            .values_list('fecha', flat=True)
+            .first()
+        )
+        fecha_entrada = _fecha_local(fecha_entrada) or _fecha_local(pedido.fecha_pedido)
+        indice = _indice_semana(fecha_entrada)
+        if indice is None:
+            indice = _indice_semana(pedido.fecha_entrega_prometida)
+        if indice is None:
+            continue
+        desglose = CosteadorPedido(
+            pedido, tasa_cambio=tasa, parametros=parametros
+        ).calcular()
+        costo_total = _decimal(desglose['costo_total'])
+        costo_externo = (
+            _decimal(desglose.get('costo_portada'))
+            + _decimal(desglose.get('costo_encuadernacion'))
+            + _decimal(desglose.get('costo_scotch'))
+        )
+        semanas[indice]['pedidos_produccion'] += 1
+        semanas[0]['materiales'] += max(Decimal('0'), costo_total - costo_externo)
+
+    servicios = (
+        ServicioExterno.objects.filter(
+            estado__in=['SOLICITADO', 'RECIBIDO'],
+            tipo__in=TIPOS_SERVICIO_PROVEEDOR_PROYECTADOS,
+            pedido__cliente__isnull=False,
+            pedido__es_historico=False,
+            pedido__estado__es_final=False,
+        )
+        .exclude(pedido__estado__nombre__in=['Borrador', 'Cancelado'])
+        .select_related('pedido')
+    )
+    for servicio in servicios:
+        fecha_vencimiento = _fecha_local(
+            servicio.fecha_recepcion or servicio.fecha_solicitud
+        )
+        if fecha_vencimiento and fecha_vencimiento < inicio:
+            indice = 0
+        else:
+            indice = _indice_semana(fecha_vencimiento)
+        if indice is None:
+            continue
+        semanas[indice]['proveedores'] += _decimal(servicio.monto)
+        semanas[indice]['servicios_proveedor'] += 1
+
+    pedidos_publicidad = (
+        Pedido.objects.filter(
+            cliente__isnull=False,
+            es_historico=False,
+            fecha_entrega_prometida__gte=inicio,
+            fecha_entrega_prometida__lte=fin,
+        )
+        .exclude(estado__es_final=True)
+        .exclude(estado__nombre__in=['Borrador', 'Cancelado'])
+        .select_related('libro', 'estado')
+    )
+    servicios_existentes = set(
+        ServicioExterno.objects.filter(
+            pedido__in=pedidos_publicidad,
+            tipo__in=TIPOS_SERVICIO_PROVEEDOR_PROYECTADOS,
+        ).values_list('pedido_id', 'tipo')
+    )
+    for pedido in pedidos_publicidad:
+        indice = _indice_semana(pedido.fecha_entrega_prometida)
+        if indice is None:
+            continue
+        estado = pedido.estado.nombre
+        monto_proyectado = Decimal('0')
+        if (
+            estado in ESTADOS_ANTES_CARATULA
+            and (pedido.id, 'PORTADA') not in servicios_existentes
+        ):
+            monto_proyectado += _decimal(parametros.get('precio_portada', Decimal('1080')))
+        if (
+            estado in ESTADOS_ANTES_ENCUADERNADO
+            and (pedido.id, 'ENCUADERNADO') not in servicios_existentes
+        ):
+            clave = (
+                'precio_encuadernacion_grueso'
+                if pedido.paginas > _decimal(parametros.get('paginas_para_grueso', Decimal('300')))
+                else 'precio_encuadernacion'
+            )
+            monto_proyectado += _decimal(parametros.get(clave, Decimal('500')))
+        if (
+            estado in ESTADOS_ANTES_CANTOS
+            and pedido.lleva_cantos_tintados
+            and (pedido.id, 'CANTOS_PINTADOS') not in servicios_existentes
+        ):
+            monto_proyectado += _decimal(
+                parametros.get('precio_cantos_pintados', Decimal('2500'))
+            )
+        if monto_proyectado > 0:
+            semanas[indice]['proveedores'] += monto_proyectado
+            semanas[indice]['servicios_proveedor'] += 1
+
+    gasto_mensual = _decimal(Parametro.get('gasto_operativo_fijo_mensual', Decimal('0')))
+    origen_gastos_fijos = 'gasto_operativo_fijo_mensual'
+    if gasto_mensual <= 0:
+        gasto_mensual = Decimal('0')
+        fecha_historica = hoy - timedelta(days=30)
+        movimientos = MovimientoCaja.objects.filter(
+            tipo='EGRESO',
+            categoria='GASTO_OPERATIVO',
+            fecha__date__gt=fecha_historica,
+            fecha__date__lte=hoy,
+        )
+        for movimiento in movimientos:
+            factor = tasa if movimiento.moneda == 'USD' else Decimal('1')
+            gasto_mensual += _decimal(movimiento.monto) * factor
+        origen_gastos_fijos = 'historico_30_dias'
+    gasto_semanal = gasto_mensual / Decimal('4')
+
+    retiro_semanal = _decimal(Parametro.get('retiro_semanal_dueno', Decimal('0')))
+    origen_sueldo = 'retiro_semanal_dueno'
+    sueldo_mensual_base = Decimal('0')
+    if retiro_semanal <= 0:
+        sueldo_mensual_base = (
+            Empleado.objects.filter(activo=True, cargo='GERENTE').aggregate(
+                total=Sum('salario_base')
+            )['total']
+            or Decimal('0')
+        )
+        origen_sueldo = 'salario_gerentes_activos'
+    if retiro_semanal <= 0 and sueldo_mensual_base <= 0:
+        sueldo_mensual_base = _decimal(Parametro.get('sueldo_dueno', Decimal('0')))
+        origen_sueldo = 'sueldo_dueno'
+    if retiro_semanal <= 0:
+        retiro_semanal = sueldo_mensual_base / Decimal('4')
+
+    saldo = saldo_inicial
+    filas = []
+    for semana in semanas:
+        entradas = semana['anticipos'] + semana['liquidaciones']
+        salidas = (
+            semana['materiales']
+            + semana['proveedores']
+            + gasto_semanal
+            + retiro_semanal
+        )
+        flujo_neto = entradas - salidas
+        saldo += flujo_neto
+        semana['gastos_fijos'] = gasto_semanal
+        semana['sueldo_dueno'] = retiro_semanal
+        semana['entradas'] = entradas
+        semana['salidas'] = salidas
+        semana['flujo_neto'] = flujo_neto
+        semana['saldo_acumulado'] = saldo
+        filas.append({
+            'numero': semana['numero'],
+            'semana': semana['semana'],
+            'desde': semana['desde'],
+            'hasta': semana['hasta'],
+            'pedidos_anticipo': semana['pedidos_anticipo'],
+            'pedidos_liquidacion': semana['pedidos_liquidacion'],
+            'pedidos_produccion': semana['pedidos_produccion'],
+            'servicios_proveedor': semana['servicios_proveedor'],
+            'anticipos_cup': _float(semana['anticipos']),
+            'liquidaciones_cup': _float(semana['liquidaciones']),
+            'materiales_cup': _float(semana['materiales']),
+            'proveedores_cup': _float(semana['proveedores']),
+            'gastos_fijos_cup': _float(semana['gastos_fijos']),
+            'sueldo_dueno_cup': _float(semana['sueldo_dueno']),
+            'entradas_cup': _float(semana['entradas']),
+            'salidas_cup': _float(semana['salidas']),
+            'flujo_neto_cup': _float(semana['flujo_neto']),
+            'saldo_acumulado_cup': _float(semana['saldo_acumulado']),
+            'riesgo_liquidez': semana['saldo_acumulado'] < 0,
+        })
+
+    total_entradas = sum((s['entradas'] for s in semanas), Decimal('0'))
+    total_salidas = sum((s['salidas'] for s in semanas), Decimal('0'))
+    primera_riesgo = next(
+        (fila['semana'] for fila in filas if fila['riesgo_liquidez']), None
+    )
+    saldo_minimo = min((s['saldo_acumulado'] for s in semanas), default=saldo_inicial)
+
+    return {
+        'meta': {
+            'desde': inicio.isoformat(),
+            'hasta': fin.isoformat(),
+            'fecha_inicio': inicio.isoformat(),
+            'fecha_fin': fin.isoformat(),
+            'tasa_cambio': float(tasa),
+            'advertencia_tasa': advertencia_tasa,
+            'origen_saldo_inicial': liquidez_real['origen'],
+            'fecha_ultimo_arqueo': liquidez_real['fecha_ultimo_arqueo'],
+            'origen_gastos_fijos': origen_gastos_fijos,
+            'gasto_fijo_mensual_cup': _float(gasto_mensual),
+            'gasto_fijo_semanal_cup': _float(gasto_semanal),
+            'origen_sueldo_dueno': origen_sueldo,
+            'sueldo_dueno_semanal_cup': _float(retiro_semanal),
+            'metodo_anticipos': '50% del precio_venta de pedidos Borrador o Pendiente a Anticipo con entrega en la semana',
+            'metodo_liquidaciones': 'saldo_pendiente de pedidos en taller o listos para entregar con entrega en la semana',
+            'metodo_materiales': 'costo de producción del CosteadorPedido sin portada, encuadernado ni cantos para pedidos en taller con entrega en el periodo o que entren a producir en la semana; pagado todo en Semana 1',
+            'metodo_proveedores': 'servicios de portada, encuadernado y cantos: los ya solicitados vencen según recepción o solicitud (vencidos en Semana 1) y los no creados se asignan a la semana de entrega prevista',
+            'corte_financiero': FECHA_CORTE_FINANCIERO.isoformat(),
+            'referencia_corte': REFERENCIA_CORTE_FINANCIERO,
+        },
+        'kpis': {
+            'saldo_inicial_cup': _float(saldo_inicial),
+            'saldo_final_cup': _float(saldo),
+            'saldo_minimo_cup': _float(saldo_minimo),
+            'entradas_4_semanas_cup': _float(total_entradas),
+            'salidas_4_semanas_cup': _float(total_salidas),
+            'flujo_neto_4_semanas_cup': _float(total_entradas - total_salidas),
+            'materiales_4_semanas_cup': _float(
+                sum((s['materiales'] for s in semanas), Decimal('0'))
+            ),
+            'proveedores_4_semanas_cup': _float(
+                sum((s['proveedores'] for s in semanas), Decimal('0'))
+            ),
+            'gastos_fijos_4_semanas_cup': _float(gasto_semanal * Decimal('4')),
+            'sueldo_dueno_4_semanas_cup': _float(retiro_semanal * Decimal('4')),
+            'riesgo_liquidez': primera_riesgo is not None,
+            'semana_riesgo': primera_riesgo,
+        },
+        'semanas': filas,
     }

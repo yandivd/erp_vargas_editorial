@@ -15,11 +15,12 @@ from .services import (
     dashboard_produccion,
     dashboard_resumen,
     normalizar_periodo,
+    proyeccion_flujo_caja_4_semanas,
     tasa_cambio,
 )
 
 
-DASHBOARD_CACHE_VERSION = 31
+DASHBOARD_CACHE_VERSION = 32
 DASHBOARD_CACHE_TTL = 300
 
 
@@ -56,6 +57,10 @@ def _calcular_dashboard_data(tab, desde, hasta, modo):
         data = dashboard_finanzas(
             desde, hasta, incluir_historial=incluir_historial
         )
+    elif tab == 'flujo_caja_proyectado':
+        data = proyeccion_flujo_caja_4_semanas(
+            desde, hasta, incluir_historial=incluir_historial
+        )
     elif tab == 'distribucion_utilidades':
         data = dashboard_distribucion_utilidades(
             desde, hasta, incluir_historial=incluir_historial
@@ -84,6 +89,7 @@ def obtener_dashboard_data(tab, desde_str='', hasta_str='', modo=''):
     if tab not in (
         'resumen',
         'finanzas',
+        'flujo_caja_proyectado',
         'produccion',
         'clientes',
         'fidelidad',

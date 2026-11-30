@@ -1,6 +1,7 @@
 export type DashboardTab =
   | "resumen"
   | "finanzas"
+  | "flujo_caja_proyectado"
   | "produccion"
   | "clientes"
   | "fidelidad"
@@ -18,6 +19,19 @@ export type DashboardMeta = {
   advertencia_tasa?: boolean;
   formula_ganancia?: string;
   formula_punto_equilibrio?: string;
+  fecha_inicio?: string;
+  fecha_fin?: string;
+  origen_saldo_inicial?: string;
+  fecha_ultimo_arqueo?: string | null;
+  origen_gastos_fijos?: string;
+  gasto_fijo_mensual_cup?: number;
+  gasto_fijo_semanal_cup?: number;
+  origen_sueldo_dueno?: string;
+  sueldo_dueno_semanal_cup?: number;
+  metodo_anticipos?: string;
+  metodo_liquidaciones?: string;
+  metodo_materiales?: string;
+  metodo_proveedores?: string;
 };
 
 export type ResumenKpis = {
@@ -387,6 +401,47 @@ export type DashboardFinanzas = {
   liquidez_real: LiquidezReal;
 };
 
+export type SemanaFlujoCaja = {
+  numero: number;
+  semana: string;
+  desde: string;
+  hasta: string;
+  pedidos_anticipo: number;
+  pedidos_liquidacion: number;
+  pedidos_produccion: number;
+  servicios_proveedor: number;
+  anticipos_cup: number;
+  liquidaciones_cup: number;
+  materiales_cup: number;
+  proveedores_cup: number;
+  gastos_fijos_cup: number;
+  sueldo_dueno_cup: number;
+  entradas_cup: number;
+  salidas_cup: number;
+  flujo_neto_cup: number;
+  saldo_acumulado_cup: number;
+  riesgo_liquidez: boolean;
+};
+
+export type DashboardFlujoCajaProyectado = {
+  meta?: DashboardMeta;
+  kpis: {
+    saldo_inicial_cup: number;
+    saldo_final_cup: number;
+    saldo_minimo_cup: number;
+    entradas_4_semanas_cup: number;
+    salidas_4_semanas_cup: number;
+    flujo_neto_4_semanas_cup: number;
+    materiales_4_semanas_cup: number;
+    proveedores_4_semanas_cup: number;
+    gastos_fijos_4_semanas_cup: number;
+    sueldo_dueno_4_semanas_cup: number;
+    riesgo_liquidez: boolean;
+    semana_riesgo: string | null;
+  };
+  semanas: SemanaFlujoCaja[];
+};
+
 export type FidelidadKpis = {
   total_clientes: number;
   tarjetas_total: number;
@@ -577,6 +632,7 @@ export type DashboardDistribucionUtilidades = {
 export type DashboardData =
   | DashboardResumen
   | DashboardFinanzas
+  | DashboardFlujoCajaProyectado
   | DashboardProduccion
   | DashboardClientes
   | DashboardFidelidad
@@ -585,6 +641,7 @@ export type DashboardData =
 export const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
   { id: "resumen", label: "Resumen" },
   { id: "finanzas", label: "Finanzas" },
+  { id: "flujo_caja_proyectado", label: "Flujo de Caja Proyectado" },
   { id: "produccion", label: "Producción" },
   { id: "clientes", label: "Clientes" },
   { id: "fidelidad", label: "Fidelidad" },
@@ -595,6 +652,7 @@ export function isDashboardTab(value: string | undefined): value is DashboardTab
   return (
     value === "resumen" ||
     value === "finanzas" ||
+    value === "flujo_caja_proyectado" ||
     value === "produccion" ||
     value === "clientes" ||
     value === "fidelidad" ||
