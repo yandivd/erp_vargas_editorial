@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 import json
 
 from django.db import transaction
-from django.db.models import Q, Count, Sum, F, IntegerField
+from django.db.models import Q, Count, Sum, F, IntegerField, Prefetch
 from django.db.models.functions import Cast
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib import messages
@@ -20,11 +20,19 @@ from config import settings
 from core.busqueda import expresion_busqueda, normalizar_busqueda
 from proveedores.models import Proveedor
 from .models import (
-    CodigoDescuento, HistorialEstado, Pedido, ServicioExterno, 
-    Book, Estado, LoteServicio, Entrega
+    CodigoDescuento,
+    HistorialEstado,
+    Pedido,
+    PedidoEstadoParalelo,
+    ServicioExterno,
+    Book,
+    Estado,
+    LoteServicio,
+    Entrega,
 )
 from .services import (
     COSTOS_MENSAJERIA,
+    ESTADOS_PARALELOS_PRODUCCION,
     ServicioPedido,
     CosteadorPedido,
     ServicioCatalogo,
@@ -185,15 +193,28 @@ def _obtener_pedidos_filtrados(request, solo_entregados=False):
             busqueda_titulo=expresion_busqueda('libro__titulo'),
             busqueda_autor=expresion_busqueda('libro__autor'),
             busqueda_cliente=expresion_busqueda('cliente__nombre'),
+            busqueda_estado_paralelo=expresion_busqueda(
+                'estados_paralelos__estado__nombre'
+            ),
         ).filter(
             Q(busqueda_titulo__contains=termino) |
             Q(busqueda_autor__contains=termino) |
             Q(busqueda_cliente__contains=termino) |
-            Q(referencia_externa__icontains=busqueda)
-        )
+            Q(referencia_externa__icontains=busqueda) |
+            Q(
+                estados_paralelos__activo=True,
+                busqueda_estado_paralelo__contains=termino,
+            )
+        ).distinct()
 
     if estado_id and not solo_entregados:
-        pedidos_list = pedidos_list.filter(estado_id=estado_id)
+        pedidos_list = pedidos_list.filter(
+            Q(estado_id=estado_id)
+            | Q(
+                estados_paralelos__estado_id=estado_id,
+                estados_paralelos__activo=True,
+            )
+        ).distinct()
 
     if desde:
         if solo_entregados:
@@ -218,7 +239,15 @@ def _obtener_pedidos_filtrados(request, solo_entregados=False):
                 fecha_entrega_prometida__lt=timezone.now().date()
             )
 
-    return pedidos_list
+    return pedidos_list.prefetch_related(
+        Prefetch(
+            'estados_paralelos',
+            queryset=PedidoEstadoParalelo.objects.filter(
+                activo=True
+            ).select_related('estado'),
+            to_attr='estados_paralelos_activos',
+        )
+    )
 
 
 # ============================================================
@@ -280,13 +309,25 @@ def lista_entregados_ajax(request):
 # DETALLE Y ESTADOS
 # ============================================================
 def detalle(request, pk):
-    pedido = get_object_or_404(Pedido.objects.select_related('cliente', 'libro', 'estado'), pk=pk)
+    pedido = get_object_or_404(
+        Pedido.objects.select_related('cliente', 'libro', 'estado').prefetch_related(
+            Prefetch(
+                'estados_paralelos',
+                queryset=PedidoEstadoParalelo.objects.filter(
+                    activo=True
+                ).select_related('estado'),
+                to_attr='estados_paralelos_activos',
+            )
+        ),
+        pk=pk,
+    )
     costo = CosteadorPedido(pedido).calcular()
 
     return render(request, 'pedidos/detalle.html', {
         'pedido': pedido,
         'costo': costo,
         'estados': Estado.objects.all().order_by('orden'),
+        'estados_paralelos': ESTADOS_PARALELOS_PRODUCCION,
     })
 
 
@@ -298,6 +339,49 @@ def cambiar_estado(request, pk):
         if nuevo_estado:
             ServicioPedido.cambiar_estado(pedido, nuevo_estado, usuario=request.user.username, notas=notas)
             messages.success(request, f'Estado cambiado a {nuevo_estado}')
+    return redirect('pedidos:detalle', pk=pk)
+
+
+@require_POST
+def activar_estado_paralelo(request, pk):
+    pedido = get_object_or_404(Pedido, pk=pk)
+    nombre = request.POST.get('estado', '').strip()
+    notas = request.POST.get('notas', '')
+
+    try:
+        ServicioPedido.activar_estado_paralelo(
+            pedido,
+            nombre,
+            usuario=request.user.username,
+            notas=notas,
+        )
+        messages.success(request, f'Estado paralelo activado: {nombre}')
+    except (Estado.DoesNotExist, ValueError) as error:
+        messages.error(request, str(error))
+
+    return redirect('pedidos:detalle', pk=pk)
+
+
+@require_POST
+def cerrar_estado_paralelo(request, pk):
+    pedido = get_object_or_404(Pedido, pk=pk)
+    nombre = request.POST.get('estado', '').strip()
+    notas = request.POST.get('notas', '')
+
+    registro = ServicioPedido.cerrar_estado_paralelo(
+        pedido,
+        nombre,
+        usuario=request.user.username,
+        notas=notas,
+    )
+    if registro is None:
+        messages.error(
+            request,
+            'El pedido no tiene activo ese estado paralelo.',
+        )
+    else:
+        messages.success(request, f'Estado paralelo cerrado: {nombre}')
+
     return redirect('pedidos:detalle', pk=pk)
 
 
@@ -1324,6 +1408,18 @@ def api_lista_pedidos(request):
             'estado_id': p.estado.id,
             'estado_nombre': p.estado.nombre,
             'estado_color': p.estado.color,
+            'estados_paralelos': [
+                {
+                    'id': estado.id,
+                    'nombre': estado.nombre,
+                    'color': estado.color,
+                }
+                for estado in getattr(
+                    p,
+                    'estados_paralelos_activos',
+                    [],
+                )
+            ],
             'esta_atrasado': p.esta_atrasado,
         })
 

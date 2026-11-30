@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import PedidoActions from "@/components/pedidos/PedidoActions";
+import PedidoEstadosParalelos from "@/components/pedidos/PedidoEstadosParalelos";
 import {
   KpiCard,
   SectionCard,
@@ -112,6 +113,15 @@ export default async function PedidoDetailPage({ params }: PageProps) {
             >
               {pedido.estado_nombre}
             </span>
+            {pedido.estados_paralelos.map((estado) => (
+              <span
+                key={estado.id}
+                className="inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold"
+                style={estadoStyle(estado.color)}
+              >
+                {estado.nombre}
+              </span>
+            ))}
             {pedido.es_historico ? (
               <span className="rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
                 Histórico
@@ -300,6 +310,13 @@ export default async function PedidoDetailPage({ params }: PageProps) {
         </SectionCard>
       </div>
 
+      <div className="mt-4">
+        <PedidoEstadosParalelos
+          pedidoId={pedido.id}
+          estadosParalelos={pedido.estados_paralelos}
+        />
+      </div>
+
       <SectionCard
         title="Cobros y vueltos del pedido"
         icon={<ReceiptText className="h-5 w-5 text-brand" aria-hidden="true" />}
@@ -485,13 +502,13 @@ async function calcularCostoProduccion(
       return null;
     }
 
-    const c: any = calcularCostoPorUnidad(
+    const c = calcularCostoPorUnidad(
       paginas,
       pedido.lleva_cantos_tintados,
       pedido.lleva_esquineros,
       parametros,
     );
-    return Number(c.costo_total_cup ?? c.costo_total ?? 0);
+    return Number(c.costo_total ?? 0);
   } catch {
     return null;
   }

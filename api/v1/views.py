@@ -12,6 +12,7 @@ from django.db.models import (
     F,
     IntegerField,
     Max,
+    Prefetch,
     ProtectedError,
 )
 from django.db.models.functions import Cast
@@ -64,6 +65,7 @@ from pedidos.models import (
     Estado,
     LoteServicio,
     Pedido,
+    PedidoEstadoParalelo,
     ServicioExterno,
 )
 from pedidos.services import (
@@ -97,6 +99,7 @@ from .serializers import (
     CrearEntregaSerializer,
     EntregaDetailV1Serializer,
     EntregaListV1Serializer,
+    EstadoParaleloSerializer,
     EstadoV1Serializer,
     LeadV1Serializer,
     LibroListV1Serializer,
@@ -1613,27 +1616,55 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                 busqueda_titulo=expresion_busqueda('libro__titulo'),
                 busqueda_autor=expresion_busqueda('libro__autor'),
                 busqueda_estado=expresion_busqueda('estado__nombre'),
+                busqueda_estado_paralelo=expresion_busqueda(
+                    'estados_paralelos__estado__nombre'
+                ),
             )
             filtros = (
                 Q(busqueda_cliente__contains=termino)
                 | Q(busqueda_titulo__contains=termino)
                 | Q(busqueda_autor__contains=termino)
                 | Q(busqueda_estado__contains=termino)
+                | Q(
+                    estados_paralelos__activo=True,
+                    busqueda_estado_paralelo__contains=termino,
+                )
             )
             if search.isdigit():
                 filtros |= Q(id=int(search)) | Q(referencia_externa=int(search))
-            queryset = queryset.filter(filtros)
+            queryset = queryset.filter(filtros).distinct()
 
         estado = self.request.query_params.get('estado', '').strip()
         if estado:
             if estado.isdigit():
-                queryset = queryset.filter(estado_id=int(estado))
+                queryset = queryset.filter(
+                    Q(estado_id=int(estado))
+                    | Q(
+                        estados_paralelos__estado_id=int(estado),
+                        estados_paralelos__activo=True,
+                    )
+                ).distinct()
             else:
-                queryset = queryset.filter(estado__nombre=estado)
+                queryset = queryset.filter(
+                    Q(estado__nombre=estado)
+                    | Q(
+                        estados_paralelos__estado__nombre=estado,
+                        estados_paralelos__activo=True,
+                    )
+                ).distinct()
 
         orden = self.request.query_params.get('orden', 'ref_asc')
-        return queryset.order_by(
+        queryset = queryset.order_by(
             *self.ORDENES.get(orden, self.ORDENES['ref_asc'])
+        )
+        return queryset.prefetch_related(
+            Prefetch(
+                'estados_paralelos',
+                queryset=PedidoEstadoParalelo.objects.filter(
+                    activo=True
+                ).select_related('estado'),
+                to_attr='estados_paralelos_activos',
+            )
         )
 
     def create(self, request, *args, **kwargs):
@@ -2014,6 +2045,102 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
         return Response({
             'ok': True,
             'data': self.get_serializer(pedido).data,
+        })
+
+    @action(detail=True, methods=['post'], url_path='activar-estado-paralelo')
+    def activar_estado_paralelo(self, request, pk=None):
+        pedido = self.get_object()
+        serializer = EstadoParaleloSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                {
+                    'ok': False,
+                    'error': _primer_error_serializer(serializer.errors),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        datos = serializer.validated_data
+
+        try:
+            with transaction.atomic():
+                ServicioPedido.activar_estado_paralelo(
+                    pedido,
+                    datos['estado'],
+                    usuario=request.user.username,
+                    notas=datos.get('notas', ''),
+                )
+        except Estado.DoesNotExist:
+            return Response(
+                {'ok': False, 'error': 'El estado indicado no existe.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except ValueError as error:
+            return Response(
+                {'ok': False, 'error': str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        pedido.refresh_from_db()
+        pedido.estados_paralelos_activos = list(
+            pedido.estados_paralelos.filter(
+                activo=True
+            ).select_related('estado')
+        )
+        return Response({
+            'ok': True,
+            'data': PedidoDetailV1Serializer(
+                pedido,
+                context=self.get_serializer_context(),
+            ).data,
+        })
+
+    @action(detail=True, methods=['post'], url_path='cerrar-estado-paralelo')
+    def cerrar_estado_paralelo(self, request, pk=None):
+        pedido = self.get_object()
+        serializer = EstadoParaleloSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                {
+                    'ok': False,
+                    'error': _primer_error_serializer(serializer.errors),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        datos = serializer.validated_data
+
+        with transaction.atomic():
+            registro = ServicioPedido.cerrar_estado_paralelo(
+                pedido,
+                datos['estado'],
+                usuario=request.user.username,
+                notas=datos.get('notas', ''),
+            )
+
+        if registro is None:
+            return Response(
+                {
+                    'ok': False,
+                    'error': 'El pedido no tiene activo ese estado paralelo.',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        pedido.refresh_from_db()
+        pedido.estados_paralelos_activos = list(
+            pedido.estados_paralelos.filter(
+                activo=True
+            ).select_related('estado')
+        )
+        return Response({
+            'ok': True,
+            'data': PedidoDetailV1Serializer(
+                pedido,
+                context=self.get_serializer_context(),
+            ).data,
         })
 
     @action(detail=False, methods=['post'], url_path='cambiar-estado-masivo')
