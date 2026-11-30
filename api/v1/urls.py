@@ -48,6 +48,11 @@ urlpatterns = [
     path('dashboard/resumen/', views.dashboard, {'tab': 'resumen'}, name='dashboard_resumen'),
     path('dashboard/finanzas/', views.dashboard, {'tab': 'finanzas'}, name='dashboard_finanzas'),
     path(
+        'dashboard/recomendaciones/',
+        views.recomendaciones_financieras,
+        name='dashboard_recomendaciones',
+    ),
+    path(
         'dashboard/flujo-caja-proyectado/',
         views.dashboard,
         {'tab': 'flujo_caja_proyectado'},

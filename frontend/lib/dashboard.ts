@@ -26,11 +26,14 @@ export type DashboardMeta = {
   origen_gastos_fijos?: string;
   gasto_fijo_mensual_cup?: number;
   gasto_fijo_semanal_cup?: number;
-  origen_sueldo_dueno?: string;
-  sueldo_dueno_semanal_cup?: number;
+  origen_nomina?: string;
+  nomina_mensual_cup?: number;
+  nomina_semanal_cup?: number;
+  bonos_adicionales_mensuales_cup?: number;
   metodo_anticipos?: string;
   metodo_liquidaciones?: string;
   metodo_materiales?: string;
+  metodo_electricidad?: string;
   metodo_proveedores?: string;
 };
 
@@ -231,6 +234,21 @@ export type Consejo = {
   texto: string;
 };
 
+export type NivelConfianza = "alta" | "media" | "baja";
+
+export type RecomendacionFinanciera = {
+  recomendacion: string;
+  monto_sugerido: number;
+  justificacion: string;
+  nivel_confianza: NivelConfianza;
+};
+
+export type RecomendacionesFinancieras = {
+  sueldos: RecomendacionFinanciera;
+  marketing: RecomendacionFinanciera;
+  utilidades: RecomendacionFinanciera;
+};
+
 export type DashboardResumen = {
   meta: DashboardMeta;
   kpis: ResumenKpis;
@@ -255,6 +273,7 @@ export type DashboardResumen = {
   analisis_categorias: AnalisisCategoria[];
   ticket_por_categoria: TicketCategoria[];
   consejos: Consejo[];
+  recomendaciones?: RecomendacionesFinancieras;
 };
 
 export type ProduccionKpis = {
@@ -401,6 +420,75 @@ export type DashboardFinanzas = {
   liquidez_real: LiquidezReal;
 };
 
+export type MaterialFaltanteDetalle = {
+  clave: string;
+  material_id: number | null;
+  material: string;
+  unidad: string;
+  requerido: number;
+  ya_consumido: number;
+  stock_aplicado: number;
+  falta: number;
+  costo_unitario: number;
+  costo_estimado_cup: number;
+  costo_cubierto_cup: number;
+  costo_falta_cup: number;
+};
+
+export type MaterialFaltanteResumen = {
+  clave: string;
+  material: string;
+  unidad: string;
+  cantidad: number;
+  costo_unitario: number;
+  costo_falta_cup: number;
+};
+
+export type PedidoMaterialesDetalle = {
+  pedido_id: number;
+  pedido: string;
+  cliente: string | null;
+  libro: string | null;
+  estado: string | null;
+  fecha_entrega: string | null;
+  paginas: number;
+  cantidad: number;
+  costo_estimado_cup: number;
+  costo_cubierto_cup: number;
+  material_faltante_cup: number;
+  suma_a_proyeccion: boolean;
+  materiales: MaterialFaltanteDetalle[];
+};
+
+export type MaterialesDetalle = {
+  criterio: string;
+  stock_inicial: {
+    material_id: number;
+    nombre: string;
+    unidad: string;
+    stock_actual: number;
+    costo_promedio: number;
+  }[];
+  pedidos: PedidoMaterialesDetalle[];
+  total_estimado_cup: number;
+  total_cubierto_cup: number;
+  total_faltante_cup: number;
+};
+
+export type InventarioAlerta = {
+  necesita_comprar: boolean;
+  criterio: string;
+  pedidos_en_taller: number;
+  pedidos_con_falta: number;
+  total_a_comprar_cup: number;
+  materiales_faltantes: MaterialFaltanteResumen[];
+  pedidos_afectados: {
+    pedido_id: number;
+    pedido: string;
+    material_faltante_cup: number;
+  }[];
+};
+
 export type SemanaFlujoCaja = {
   numero: number;
   semana: string;
@@ -413,9 +501,10 @@ export type SemanaFlujoCaja = {
   anticipos_cup: number;
   liquidaciones_cup: number;
   materiales_cup: number;
+  electricidad_cup: number;
   proveedores_cup: number;
   gastos_fijos_cup: number;
-  sueldo_dueno_cup: number;
+  nomina_cup: number;
   entradas_cup: number;
   salidas_cup: number;
   flujo_neto_cup: number;
@@ -433,12 +522,21 @@ export type DashboardFlujoCajaProyectado = {
     salidas_4_semanas_cup: number;
     flujo_neto_4_semanas_cup: number;
     materiales_4_semanas_cup: number;
+    pedidos_materiales_revisados: number;
+    pedidos_con_material_faltante: number;
+    materiales_stock_suficiente: boolean;
+    pedidos_en_taller: number;
+    pedidos_en_taller_con_falta: number;
+    compras_materiales_necesarias_cup: number;
+    electricidad_4_semanas_cup: number;
     proveedores_4_semanas_cup: number;
     gastos_fijos_4_semanas_cup: number;
-    sueldo_dueno_4_semanas_cup: number;
+    nomina_4_semanas_cup: number;
     riesgo_liquidez: boolean;
     semana_riesgo: string | null;
   };
+  materiales_detalle?: MaterialesDetalle;
+  inventario_alerta?: InventarioAlerta;
   semanas: SemanaFlujoCaja[];
 };
 
