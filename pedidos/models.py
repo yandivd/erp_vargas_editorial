@@ -345,6 +345,43 @@ class HistorialEstado(models.Model):
         return f"{self.pedido} - {self.estado_nuevo.nombre}"
 
 
+class PedidoEstadoParalelo(models.Model):
+    pedido = models.ForeignKey(
+        Pedido, on_delete=models.CASCADE, related_name='estados_paralelos'
+    )
+    estado = models.ForeignKey(
+        Estado, on_delete=models.PROTECT, related_name='pedidos_paralelos'
+    )
+    activo = models.BooleanField(default=True, verbose_name='Activo')
+    fecha_inicio = models.DateTimeField(auto_now_add=True, verbose_name='Inicio')
+    fecha_fin = models.DateTimeField(
+        null=True, blank=True, verbose_name='Fin'
+    )
+    usuario_inicio = models.CharField(
+        max_length=100, blank=True, verbose_name='Usuario que activó'
+    )
+    usuario_fin = models.CharField(
+        max_length=100, blank=True, verbose_name='Usuario que cerró'
+    )
+    notas = models.TextField(blank=True, verbose_name='Notas')
+
+    class Meta:
+        verbose_name = 'Estado paralelo de pedido'
+        verbose_name_plural = 'Estados paralelos de pedidos'
+        ordering = ['-fecha_inicio']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['pedido', 'estado'],
+                condition=models.Q(activo=True),
+                name='unique_estado_paralelo_activo',
+            ),
+        ]
+
+    def __str__(self):
+        estado = getattr(self.estado, 'nombre', self.estado_id)
+        return f"{self.pedido_id} - {estado} ({'activo' if self.activo else 'cerrado'})"
+
+
 class HistorialMedidaLomo(models.Model):
     pedido = models.ForeignKey(
         Pedido, on_delete=models.SET_NULL, null=True, blank=True,
@@ -414,7 +451,26 @@ class ServicioExterno(models.Model):
 
     def __str__(self):
         return f"{self.get_tipo_display()} - Pedido #{self.pedido_id} - ${self.monto}"
-    
+
+    def save(self, *args, **kwargs):
+        anterior = None
+        if self.pk:
+            anterior = (
+                type(self).objects.filter(pk=self.pk)
+                .values_list('estado', flat=True)
+                .first()
+            )
+
+        super().save(*args, **kwargs)
+
+        if (
+            self.estado in ('RECIBIDO', 'PAGADO')
+            and anterior != self.estado
+        ):
+            from .services import ServicioPedido
+
+            ServicioPedido.cerrar_estados_paralelos_por_servicio(self)
+
 # ============================================================
 # LOTE DE SERVICIO (agrupa servicios externos del mismo proveedor/tipo)
 # ============================================================

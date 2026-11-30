@@ -33,7 +33,13 @@
                     <p class="mb-1"><strong>Precio:</strong> ${{ pedido.precio_venta|floatformat:2 }}</p>
                     <p class="mb-1"><strong>Anticipo:</strong> ${{ pedido.anticipo_recibido|floatformat:2 }}</p>
                     <p class="mb-1"><strong>Saldo:</strong> ${{ pedido.saldo_pendiente|floatformat:2 }}</p>
-                    <p class="mb-1"><strong>Estado:</strong> <span class="badge" style="background-color: {{ pedido.estado.color }}">{{ pedido.estado.nombre }}</span></p>
+                    <p class="mb-1">
+                        <strong>Estado:</strong>
+                        <span class="badge" style="background-color: {{ pedido.estado.color }}">{{ pedido.estado.nombre }}</span>
+                        {% for ep in pedido.estados_paralelos_activos %}
+                        <span class="badge" style="background-color: {{ ep.estado.color }}">{{ ep.estado.nombre }}</span>
+                        {% endfor %}
+                    </p>
                 </div>
                 <div class="col-12 mt-2">
                     {% if pedido.lleva_cantos_tintados %}
@@ -179,6 +185,43 @@
                 <input type="text" name="notas" class="form-control mb-2" placeholder="Notas (opcional)">
                 <button class="btn btn-primary w-100">
                     <i class="bi bi-arrow-right-circle"></i> Cambiar Estado
+                </button>
+            </form>
+        </div>
+
+        <!-- Estados paralelos de producción -->
+        <div class="card card-kpi p-3 mb-3 border-warning border-2">
+            <h5 class="border-bottom pb-2 mb-3"><i class="bi bi-diagram-3"></i> Producción externa en paralelo</h5>
+            {% if pedido.estados_paralelos_activos %}
+            <div class="mb-3">
+                {% for ep in pedido.estados_paralelos_activos %}
+                <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2">
+                    <div>
+                        <span class="badge" style="background-color: {{ ep.estado.color }}">{{ ep.estado.nombre }}</span>
+                        <small class="text-muted d-block">{{ ep.fecha_inicio|date:"d/m/Y H:i" }}</small>
+                    </div>
+                    <form method="post" action="{% url 'pedidos:cerrar_estado_paralelo' pedido.id %}" data-confirm="¿Cerrar el estado paralelo {{ ep.estado.nombre }}?">
+                        {% csrf_token %}
+                        <input type="hidden" name="estado" value="{{ ep.estado.nombre }}">
+                        <button class="btn btn-sm btn-outline-danger">Cerrar</button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="small text-muted">Sin estados paralelos activos.</p>
+            {% endif %}
+            <form method="post" action="{% url 'pedidos:activar_estado_paralelo' pedido.id %}">
+                {% csrf_token %}
+                <select name="estado" class="form-select mb-2" required>
+                    <option value="">Seleccionar estado...</option>
+                    {% for nombre in estados_paralelos %}
+                    <option value="{{ nombre }}">{{ nombre }}</option>
+                    {% endfor %}
+                </select>
+                <input type="text" name="notas" class="form-control mb-2" placeholder="Notas (opcional)">
+                <button class="btn btn-warning w-100">
+                    <i class="bi bi-plus-circle"></i> Activar estado paralelo
                 </button>
             </form>
         </div>

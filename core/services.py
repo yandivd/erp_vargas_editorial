@@ -4,14 +4,27 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import Avg, Count, F, Max, Min, OuterRef, Q, Subquery, Sum
-from django.db.models.functions import Coalesce, ExtractHour, ExtractWeekDay, TruncMonth, TruncWeek
+from django.db.models.functions import (
+    Coalesce,
+    ExtractHour,
+    ExtractWeekDay,
+    Greatest,
+    TruncMonth,
+    TruncWeek,
+)
 from django.utils import timezone
 
 from clientes.models import Cliente, EventoFidelidad, Lead, TarjetaFidelidad
 from clientes.services import ServicioFidelidad
 from finanzas.models import ActivoFijo, CierreCaja, Depreciacion, LoteDivisa, MovimientoCaja
 from inventario.models import Material, MovimientoInventario
-from pedidos.models import Estado, HistorialEstado, Pedido, ServicioExterno
+from pedidos.models import (
+    Estado,
+    HistorialEstado,
+    Pedido,
+    PedidoEstadoParalelo,
+    ServicioExterno,
+)
 from pedidos.services import CosteadorPedido
 
 
@@ -485,11 +498,32 @@ def pedidos_estancados_queryset(ahora=None):
         .order_by('-fecha')
         .values('fecha')[:1]
     )
+    ultimo_paralelo = (
+        PedidoEstadoParalelo.objects.filter(
+            pedido=OuterRef('pk'),
+            activo=True,
+        )
+        .order_by('-fecha_inicio')
+        .values('fecha_inicio')[:1]
+    )
     return (
         pedidos_activos()
         .filter(es_historico=False)
         .annotate(
-            fecha_ultimo_estado=Coalesce(Subquery(ultimo_estado), 'fecha_pedido')
+            fecha_historial=Coalesce(
+                Subquery(ultimo_estado),
+                F('fecha_pedido'),
+            ),
+            fecha_paralelo=Coalesce(
+                Subquery(ultimo_paralelo),
+                F('fecha_pedido'),
+            ),
+        )
+        .annotate(
+            fecha_ultimo_estado=Greatest(
+                'fecha_historial',
+                'fecha_paralelo',
+            )
         )
         .filter(fecha_ultimo_estado__lt=limite_estancamiento)
         .select_related('libro', 'estado', 'cliente')
@@ -1290,16 +1324,45 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
         .aggregate(t=Sum('saldo_pendiente'))['t']
         or Decimal('0')
     )
-    cantidad_caratula = Pedido.objects.filter(
-        estado__nombre__in=ESTADOS_ANTES_CARATULA
-    ).count()
-    cantidad_encuadernado = Pedido.objects.filter(
-        estado__nombre__in=ESTADOS_ANTES_ENCUADERNADO
-    ).count()
-    cantidad_cantos = Pedido.objects.filter(
-        estado__nombre__in=ESTADOS_ANTES_CANTOS,
-        lleva_cantos_tintados=True,
-    ).count()
+    cantidad_caratula = (
+        Pedido.objects.filter(
+            Q(estado__nombre__in=ESTADOS_ANTES_CARATULA)
+            | Q(
+                estados_paralelos__activo=True,
+                estados_paralelos__estado__nombre__in=(
+                    'Pendiente a Portada',
+                    'Pendiente a Carátula',
+                ),
+            )
+        )
+        .distinct()
+        .count()
+    )
+    cantidad_encuadernado = (
+        Pedido.objects.filter(
+            Q(estado__nombre__in=ESTADOS_ANTES_ENCUADERNADO)
+            | Q(
+                estados_paralelos__activo=True,
+                estados_paralelos__estado__nombre='Pendiente a Encuadernado',
+            )
+        )
+        .distinct()
+        .count()
+    )
+    cantidad_cantos = (
+        Pedido.objects.filter(
+            Q(
+                estado__nombre__in=ESTADOS_ANTES_CANTOS,
+                lleva_cantos_tintados=True,
+            )
+            | Q(
+                estados_paralelos__activo=True,
+                estados_paralelos__estado__nombre='Pendiente a Cantos Pintados',
+            )
+        )
+        .distinct()
+        .count()
+    )
     deuda_caratula = cantidad_caratula * 1080
     deuda_encuadernado = cantidad_encuadernado * 480
     deuda_cantos = cantidad_cantos * 2500

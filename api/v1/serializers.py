@@ -16,10 +16,12 @@ from pedidos.models import (
     Estado,
     LoteServicio,
     Pedido,
+    PedidoEstadoParalelo,
     ServicioExterno,
 )
 from core.ubicaciones import PROVINCIAS
 from pedidos.services import (
+    ESTADOS_PARALELOS_PRODUCCION,
     CosteadorPedido,
     costo_mensajeria_para_cliente,
     precio_usd_recomendado,
@@ -134,6 +136,27 @@ class CambiarEstadoMasivoSerializer(serializers.Serializer):
 
     def validate_pedido_ids(self, value):
         return list(dict.fromkeys(value))
+
+
+class EstadoParaleloSerializer(serializers.Serializer):
+    estado = serializers.CharField(max_length=50)
+    notas = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default='',
+    )
+
+    def validate_estado(self, value):
+        value = value.strip()
+        if value not in ESTADOS_PARALELOS_PRODUCCION:
+            raise serializers.ValidationError(
+                'El estado no se puede usar como estado paralelo.'
+            )
+        if not Estado.objects.filter(nombre=value, activo=True).exists():
+            raise serializers.ValidationError(
+                'El estado indicado no existe o está inactivo.'
+            )
+        return value
 
 
 class ProcesarLomosSerializer(serializers.Serializer):
@@ -629,6 +652,7 @@ class PedidoCreateSerializer(serializers.Serializer):
 
 class EstadoV1Serializer(serializers.ModelSerializer):
     es_taller = serializers.SerializerMethodField()
+    permite_paralelo = serializers.SerializerMethodField()
 
     class Meta:
         model = Estado
@@ -640,10 +664,35 @@ class EstadoV1Serializer(serializers.ModelSerializer):
             'es_final',
             'activo',
             'es_taller',
+            'permite_paralelo',
         )
 
     def get_es_taller(self, obj):
         return estado_es_taller(obj)
+
+    def get_permite_paralelo(self, obj):
+        return obj.nombre in ESTADOS_PARALELOS_PRODUCCION
+
+
+class EstadoParaleloV1Serializer(serializers.ModelSerializer):
+    estado_id = serializers.IntegerField(read_only=True)
+    nombre = serializers.CharField(source='estado.nombre', read_only=True)
+    color = serializers.CharField(source='estado.color', read_only=True)
+
+    class Meta:
+        model = PedidoEstadoParalelo
+        fields = (
+            'id',
+            'estado_id',
+            'nombre',
+            'color',
+            'activo',
+            'fecha_inicio',
+            'fecha_fin',
+            'usuario_inicio',
+            'usuario_fin',
+            'notas',
+        )
 
 
 class AnticipoV1Serializer(serializers.ModelSerializer):
@@ -720,6 +769,7 @@ class PedidoListV1Serializer(serializers.ModelSerializer):
     estado_nombre = serializers.SerializerMethodField()
     estado_color = serializers.SerializerMethodField()
     estado_es_final = serializers.SerializerMethodField()
+    estados_paralelos = serializers.SerializerMethodField()
     precio_usd = serializers.DecimalField(max_digits=10, decimal_places=1, read_only=True)
     tasa_cambio_pedido = serializers.DecimalField(max_digits=12, decimal_places=4, read_only=True)
 
@@ -744,6 +794,7 @@ class PedidoListV1Serializer(serializers.ModelSerializer):
             'estado_nombre',
             'estado_color',
             'estado_es_final',
+            'estados_paralelos',
             'precio_usd',
             'tasa_cambio_pedido',
             'precio_venta',
@@ -797,6 +848,14 @@ class PedidoListV1Serializer(serializers.ModelSerializer):
 
     def get_estado_es_final(self, obj):
         return bool(obj.estado.es_final) if obj.estado_id else False
+
+    def get_estados_paralelos(self, obj):
+        registros = getattr(obj, 'estados_paralelos_activos', None)
+        if registros is None:
+            registros = obj.estados_paralelos.filter(
+                activo=True
+            ).select_related('estado')
+        return EstadoParaleloV1Serializer(registros, many=True).data
 
 
 class PedidoDetailV1Serializer(PedidoListV1Serializer):
