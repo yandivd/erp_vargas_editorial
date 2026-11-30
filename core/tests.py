@@ -3,6 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.management import call_command
 from django.db.models import Q
 from django.test import TestCase
@@ -22,11 +23,13 @@ from core.services import (
     exportar_rentabilidad_para_ia,
     movimientos_financieros,
     normalizar_periodo,
+    proyeccion_flujo_caja_4_semanas,
     secciones_rentabilidad_ia,
     tasa_cambio,
 )
 from finanzas.models import CierreCaja, MovimientoCaja
-from pedidos.models import Book, Estado, Pedido
+from pedidos.models import Book, Estado, Pedido, ServicioExterno
+from proveedores.models import Proveedor
 
 
 class DashboardFidelidadTests(TestCase):
@@ -887,3 +890,161 @@ class CatalogoOcultoTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.visible.refresh_from_db()
         self.assertTrue(self.visible.oculto_catalogo)
+
+
+class DashboardFlujoCajaProyectadoTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.hoy = date(2026, 11, 29)
+        self._parametro('Tasa_cambio', Decimal('1000'))
+        self._parametro('gasto_operativo_fijo_mensual', Decimal('400'))
+        self._parametro('sueldo_dueno', Decimal('0'))
+        for clave in (
+            'precio_papel_paquete',
+            'precio_tinta_litro',
+            'precio_pegamento',
+            'precio_esquineros_paquete_usd',
+            'precio_cantos_pintados',
+            'precio_portada',
+            'precio_encuadernacion',
+            'precio_encuadernacion_grueso',
+            'electricidad_mensual',
+        ):
+            self._parametro(clave, Decimal('0'))
+        self._parametro('precio_diseno', Decimal('100'))
+
+    @staticmethod
+    def _parametro(clave, valor):
+        Parametro.objects.update_or_create(
+            clave=clave,
+            defaults={'valor': Decimal(str(valor))},
+        )
+
+    @staticmethod
+    def _momento(fecha):
+        return timezone.make_aware(
+            datetime(fecha.year, fecha.month, fecha.day, 12, 0),
+            timezone.get_default_timezone(),
+        )
+
+    def test_proyeccion_clasifica_entradas_salidas_y_saldos(self):
+        CierreCaja.objects.create(
+            saldo_sistema=Decimal('1000'),
+            efectivo_real=Decimal('1000'),
+            diferencia=Decimal('0'),
+            transferencia=Decimal('0'),
+        )
+        estado_anticipo = Estado.objects.create(nombre='Pendiente a Anticipo')
+        estado_taller = Estado.objects.create(nombre='Listo para Entregar')
+        estado_produccion = Estado.objects.create(nombre='Pendiente a impresión')
+        libro = Book.objects.create(
+            titulo='Libro flujo de caja',
+            paginas=100,
+            precio=Decimal('1000'),
+        )
+        cliente = Cliente.objects.create(nombre='Cliente flujo')
+
+        Pedido.objects.create(
+            cliente=cliente,
+            libro=libro,
+            estado=estado_anticipo,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=8),
+        )
+        Pedido.objects.create(
+            cliente=cliente,
+            libro=libro,
+            estado=estado_taller,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            anticipo_recibido=Decimal('500'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=8),
+        )
+        pedido_produccion = Pedido.objects.create(
+            cliente=cliente,
+            libro=libro,
+            estado=estado_produccion,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            anticipo_recibido=Decimal('1000'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=20),
+        )
+        Pedido.objects.filter(pk=pedido_produccion.pk).update(
+            fecha_pedido=self._momento(self.hoy)
+        )
+
+        proveedor = Proveedor.objects.create(
+            nombre='Imprenta de prueba',
+            tipo='IMPRENTA_PORTADA',
+        )
+        servicio = ServicioExterno.objects.create(
+            pedido=pedido_produccion,
+            proveedor=proveedor,
+            tipo='PORTADA',
+            monto=Decimal('200'),
+            estado='SOLICITADO',
+        )
+        ServicioExterno.objects.filter(pk=servicio.pk).update(
+            fecha_solicitud=self._momento(self.hoy + timedelta(days=14))
+        )
+
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=self.hoy,
+        ):
+            data = proyeccion_flujo_caja_4_semanas()
+
+        semanas = data['semanas']
+        self.assertEqual(len(semanas), 4)
+        self.assertEqual(semanas[0]['desde'], self.hoy.isoformat())
+        self.assertEqual(semanas[3]['hasta'], (self.hoy + timedelta(days=27)).isoformat())
+        self.assertEqual(semanas[0]['materiales_cup'], 100.0)
+        self.assertEqual(semanas[0]['gastos_fijos_cup'], 100.0)
+        self.assertEqual(semanas[0]['flujo_neto_cup'], -200.0)
+        self.assertEqual(semanas[0]['saldo_acumulado_cup'], 800.0)
+        self.assertEqual(semanas[1]['anticipos_cup'], 500.0)
+        self.assertEqual(semanas[1]['liquidaciones_cup'], 500.0)
+        self.assertEqual(semanas[1]['saldo_acumulado_cup'], 1700.0)
+        self.assertEqual(semanas[2]['proveedores_cup'], 200.0)
+        self.assertEqual(semanas[2]['saldo_acumulado_cup'], 1400.0)
+        self.assertEqual(semanas[3]['saldo_acumulado_cup'], 1300.0)
+        self.assertEqual(data['kpis']['saldo_inicial_cup'], 1000.0)
+        self.assertEqual(data['kpis']['saldo_final_cup'], 1300.0)
+        self.assertEqual(data['kpis']['entradas_4_semanas_cup'], 1000.0)
+        self.assertEqual(data['kpis']['salidas_4_semanas_cup'], 700.0)
+        self.assertFalse(data['kpis']['riesgo_liquidez'])
+
+    def test_marca_riesgo_cuando_saldo_cae_debajo_de_cero(self):
+        CierreCaja.objects.create(
+            saldo_sistema=Decimal('50'),
+            efectivo_real=Decimal('50'),
+            diferencia=Decimal('0'),
+            transferencia=Decimal('0'),
+        )
+
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=self.hoy,
+        ):
+            data = proyeccion_flujo_caja_4_semanas()
+
+        self.assertTrue(data['kpis']['riesgo_liquidez'])
+        self.assertEqual(data['kpis']['semana_riesgo'], 'Semana 1')
+        self.assertEqual(data['kpis']['saldo_minimo_cup'], -350.0)
+        self.assertTrue(data['semanas'][0]['riesgo_liquidez'])
+        self.assertLess(data['semanas'][0]['saldo_acumulado_cup'], 0)
+
+    def test_endpoint_devuelve_cuatro_semanas(self):
+        usuario = get_user_model().objects.create_user(
+            username='admin-flujo',
+            password='clave-segura-123',
+        )
+        cliente_api = APIClient()
+        cliente_api.force_authenticate(usuario)
+
+        respuesta = cliente_api.get('/api/v1/dashboard/flujo-caja-proyectado/')
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTrue(respuesta.data['ok'])
+        self.assertEqual(len(respuesta.data['data']['semanas']), 4)

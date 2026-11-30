@@ -5,6 +5,7 @@ import { useState, type MouseEvent } from "react";
 import {
   BookOpen,
   Bot,
+  CalendarClock,
   CalendarRange,
   CircleDollarSign,
   Filter,
@@ -28,6 +29,7 @@ import { formatDate, periodLabel } from "@/lib/format";
 const tabIcons: Record<DashboardTab, LucideIcon> = {
   resumen: TrendingUp,
   finanzas: CircleDollarSign,
+  flujo_caja_proyectado: CalendarClock,
   produccion: BookOpen,
   clientes: Users,
   fidelidad: Gift,

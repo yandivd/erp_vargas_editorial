@@ -7,6 +7,7 @@ import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import DashboardTabSkeleton from "@/components/dashboard/DashboardTabSkeleton";
 import FidelidadTab from "@/components/dashboard/FidelidadTab";
 import FinanzasTab from "@/components/dashboard/FinanzasTab";
+import FlujoCajaProyectadoTab from "@/components/dashboard/FlujoCajaProyectadoTab";
 import LeadsTab from "@/components/dashboard/LeadsTab";
 import ProduccionTab from "@/components/dashboard/ProduccionTab";
 import ResumenTab from "@/components/dashboard/ResumenTab";
@@ -17,6 +18,7 @@ import {
   type DashboardData,
   type DashboardFinanzas,
   type DashboardFidelidad,
+  type DashboardFlujoCajaProyectado,
   type DashboardLeads,
   type DashboardMeta,
   type DashboardPeriodMode,
@@ -46,6 +48,7 @@ const PREFETCH_TABS = DASHBOARD_TABS.map((item) => item.id).filter(
 const DASHBOARD_ENDPOINTS: Record<DashboardTab, string> = {
   resumen: "resumen",
   finanzas: "finanzas",
+  flujo_caja_proyectado: "flujo-caja-proyectado",
   produccion: "produccion",
   clientes: "clientes",
   fidelidad: "fidelidad",
@@ -258,6 +261,10 @@ function renderTab(tab: DashboardTab, data: DashboardData) {
       return <ResumenTab data={data as DashboardResumen} />;
     case "finanzas":
       return <FinanzasTab data={data as DashboardFinanzas} />;
+    case "flujo_caja_proyectado":
+      return (
+        <FlujoCajaProyectadoTab data={data as DashboardFlujoCajaProyectado} />
+      );
     case "produccion":
       return <ProduccionTab data={data as DashboardProduccion} />;
     case "clientes":
