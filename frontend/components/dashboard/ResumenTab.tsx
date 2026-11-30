@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BarChart3, MapPin } from "lucide-react";
 import type { DashboardResumen } from "@/lib/dashboard";
 import GastoCajaVsGastoLibrosCard from "./GastoCajaVsGastoLibrosCard";
+import RecomendacionesFinancierasCard from "./RecomendacionesFinancierasCard";
 import { PedidosCreadosPorMesChart, VentasMensualesChart } from "./charts";
 import MapaClientesDynamic from "./MapaClientesDynamic";
 import { ProjectedMoneyCard, SectionCard } from "./ui";
@@ -14,6 +15,8 @@ export default function ResumenTab({ data }: { data: DashboardResumen }) {
   return (
     <>
       <ProjectedMoneyCard valor={data.kpis.dinero_proyectado} />
+
+      <RecomendacionesFinancierasCard data={data.recomendaciones} />
 
       <SectionCard
         title="Ventas y clientes por ubicación"

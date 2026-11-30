@@ -46,6 +46,7 @@ from core.services import (
     Q_NO_INGRESO_OPERATIVO,
     dashboard_distribucion_utilidades,
     depreciacion_activos_mensual,
+    generar_recomendaciones_financieras,
     movimientos_para_kpi,
     parse_fecha,
     pedidos_estancados_queryset,
@@ -347,6 +348,18 @@ def dashboard(request, tab='resumen'):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    return Response({'ok': True, 'data': data})
+
+
+@api_view(['GET'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def recomendaciones_financieras(request):
+    data = generar_recomendaciones_financieras(
+        desde=parse_fecha(request.GET.get('desde')),
+        hasta=parse_fecha(request.GET.get('hasta')),
+        incluir_historial=request.GET.get('modo') == 'global',
+    )
     return Response({'ok': True, 'data': data})
 
 

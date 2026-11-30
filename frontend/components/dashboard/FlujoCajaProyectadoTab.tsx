@@ -7,9 +7,10 @@ type ClaveMonto =
   | "anticipos_cup"
   | "liquidaciones_cup"
   | "materiales_cup"
+  | "electricidad_cup"
   | "proveedores_cup"
   | "gastos_fijos_cup"
-  | "sueldo_dueno_cup"
+  | "nomina_cup"
   | "entradas_cup"
   | "salidas_cup"
   | "flujo_neto_cup"
@@ -53,8 +54,9 @@ export default function FlujoCajaProyectadoTab({
 }: {
   data: DashboardFlujoCajaProyectado;
 }) {
-  const { kpis, semanas, meta } = data;
+  const { kpis, semanas, meta, inventario_alerta } = data;
   const riesgo = Boolean(kpis?.riesgo_liquidez);
+  const faltaMateriales = Boolean(inventario_alerta?.necesita_comprar);
 
   return (
     <>
@@ -81,6 +83,48 @@ export default function FlujoCajaProyectadoTab({
         </div>
       </div>
 
+      <div
+        className={`mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${
+          faltaMateriales
+            ? "border-amber-200 bg-amber-50 text-amber-800"
+            : "border-emerald-200 bg-emerald-50 text-emerald-800"
+        }`}
+        role={faltaMateriales ? "alert" : undefined}
+      >
+        {faltaMateriales ? (
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+        ) : (
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+        )}
+        <div>
+          <strong>
+            {faltaMateriales
+              ? "Faltan materiales para los pedidos en taller"
+              : "Stock suficiente para los pedidos en taller"}
+          </strong>
+          <div className="mt-1">
+            {faltaMateriales ? (
+              <>
+                Necesitas comprar {money(kpis?.compras_materiales_necesarias_cup ?? 0)} para cubrir{" "}
+                {inventario_alerta?.pedidos_con_falta ?? 0} de {inventario_alerta?.pedidos_en_taller ?? 0} pedidos.
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(inventario_alerta?.materiales_faltantes ?? []).map((item) => (
+                    <span
+                      key={item.clave}
+                      className="rounded-md border border-amber-200 bg-white px-2 py-1 text-xs font-semibold text-amber-800"
+                    >
+                      {item.material}: {item.cantidad} {item.unidad} · {money(item.costo_falta_cup)}
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : (
+              `El stock actual cubre los ${inventario_alerta?.pedidos_en_taller ?? 0} pedidos en taller.`
+            )}
+          </div>
+        </div>
+      </div>
+
       <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
         <KpiCard
           label="Saldo inicial"
@@ -99,7 +143,7 @@ export default function FlujoCajaProyectadoTab({
         <KpiCard
           label="Salidas en 4 semanas"
           value={money(kpis?.salidas_4_semanas_cup ?? 0)}
-          sub="Materiales, proveedores, gastos y sueldo"
+          sub="Materiales, electricidad, proveedores, gastos y nómina"
           tone="red"
           valueClassName="text-red-500"
         />
@@ -123,6 +167,20 @@ export default function FlujoCajaProyectadoTab({
           sub="Peor saldo acumulado del periodo"
           tone={(kpis?.saldo_minimo_cup ?? 0) >= 0 ? "cyan" : "red"}
           valueClassName={(kpis?.saldo_minimo_cup ?? 0) >= 0 ? "text-cyan-600" : "text-red-500"}
+        />
+        <KpiCard
+          label="Stock para taller"
+          value={kpis?.materiales_stock_suficiente ? "Alcanza" : "Falta"}
+          sub={`${kpis?.pedidos_en_taller ?? 0} pedidos en taller · ${kpis?.pedidos_en_taller_con_falta ?? 0} con falta`}
+          tone={kpis?.materiales_stock_suficiente ? "emerald" : "amber"}
+          valueClassName={kpis?.materiales_stock_suficiente ? "text-emerald-600" : "text-amber-600"}
+        />
+        <KpiCard
+          label="Compras de materiales"
+          value={money(kpis?.compras_materiales_necesarias_cup ?? 0)}
+          sub="Para cubrir la demanda actual del taller"
+          tone={faltaMateriales ? "amber" : "emerald"}
+          valueClassName={faltaMateriales ? "text-amber-600" : "text-emerald-600"}
         />
       </div>
 
@@ -181,6 +239,12 @@ export default function FlujoCajaProyectadoTab({
                 ))}
               </tr>
               <tr className={tableRowClass}>
+                <td className={tdClass}>Electricidad (mensual)</td>
+                {semanas.map((semana) => (
+                  <Celda key={semana.numero} semana={semana} clave="electricidad_cup" />
+                ))}
+              </tr>
+              <tr className={tableRowClass}>
                 <td className={tdClass}>Pagos a proveedores</td>
                 {semanas.map((semana) => (
                   <Celda key={semana.numero} semana={semana} clave="proveedores_cup" />
@@ -193,9 +257,9 @@ export default function FlujoCajaProyectadoTab({
                 ))}
               </tr>
               <tr className={tableRowClass}>
-                <td className={tdClass}>Sueldo del dueño</td>
+                <td className={tdClass}>Sueldos y salarios</td>
                 {semanas.map((semana) => (
-                  <Celda key={semana.numero} semana={semana} clave="sueldo_dueno_cup" />
+                  <Celda key={semana.numero} semana={semana} clave="nomina_cup" />
                 ))}
               </tr>
               <tr className="bg-red-50/70">
@@ -225,7 +289,7 @@ export default function FlujoCajaProyectadoTab({
         <KpiCard
           label="Materiales"
           value={money(kpis?.materiales_4_semanas_cup ?? 0)}
-          sub="Costo de producción pagado en Semana 1"
+          sub={`Falta por comprar en ${kpis?.pedidos_con_material_faltante ?? 0} pedidos; stock descontado`}
           tone="amber"
           valueClassName="text-amber-600"
         />
@@ -244,9 +308,9 @@ export default function FlujoCajaProyectadoTab({
           valueClassName="text-orange-600"
         />
         <KpiCard
-          label="Sueldo del dueño"
-          value={money(kpis?.sueldo_dueno_4_semanas_cup ?? 0)}
-          sub="Monto semanal proyectado"
+          label="Sueldos y salarios"
+          value={money(kpis?.nomina_4_semanas_cup ?? 0)}
+          sub="Nómina mensual de todos los empleados activos, dividida entre 4"
           tone="pink"
           valueClassName="text-pink-600"
         />
@@ -260,12 +324,13 @@ export default function FlujoCajaProyectadoTab({
           <li className="rounded-lg border border-line bg-app px-3 py-2">{meta?.metodo_anticipos}</li>
           <li className="rounded-lg border border-line bg-app px-3 py-2">{meta?.metodo_liquidaciones}</li>
           <li className="rounded-lg border border-line bg-app px-3 py-2">{meta?.metodo_materiales}</li>
+          <li className="rounded-lg border border-line bg-app px-3 py-2">{meta?.metodo_electricidad}</li>
           <li className="rounded-lg border border-line bg-app px-3 py-2">{meta?.metodo_proveedores}</li>
           <li className="rounded-lg border border-line bg-app px-3 py-2">
             Gastos fijos: {money(meta?.gasto_fijo_semanal_cup ?? 0)} semanales · origen: {meta?.origen_gastos_fijos ?? "—"}
           </li>
           <li className="rounded-lg border border-line bg-app px-3 py-2">
-            Sueldo del dueño: {money(meta?.sueldo_dueno_semanal_cup ?? 0)} semanales · origen: {meta?.origen_sueldo_dueno ?? "—"}
+            Nómina: {money(meta?.nomina_mensual_cup ?? 0)} mensuales · {money(meta?.nomina_semanal_cup ?? 0)} semanales · origen: {meta?.origen_nomina ?? "—"}
           </li>
         </ul>
       </SectionCard>

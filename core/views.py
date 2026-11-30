@@ -26,7 +26,10 @@ from .services import (
     exportar_rentabilidad_para_ia,
     normalizar_periodo,
     parse_fecha,
+    proyeccion_flujo_caja_4_semanas,
+    resumen_para_ia,
     secciones_rentabilidad_ia,
+    ServicioUtilidadRetirable,
     tasa_cambio,
 )
 
@@ -418,7 +421,26 @@ def exportar_datos_ia(request):
     incluir_historial = modo == 'global'
 
     tasa_valor, advertencia_tasa = tasa_cambio()
+    resumen_data = dashboard_resumen(
+        desde, hasta, incluir_historial=incluir_historial
+    )
+    proyeccion_data = proyeccion_flujo_caja_4_semanas()
+    utilidad_data = ServicioUtilidadRetirable.calcular(
+        desde, hasta, incluir_historial=incluir_historial
+    )
+    resumen_ia = resumen_para_ia(
+        desde,
+        hasta,
+        incluir_historial=incluir_historial,
+        resumen=resumen_data,
+        proyeccion=proyeccion_data,
+        utilidad=utilidad_data,
+        recomendaciones=resumen_data.get('recomendaciones'),
+        tasa=tasa_valor,
+        advertencia_tasa=advertencia_tasa,
+    )
     data = {
+        "resumen_para_ia": resumen_ia,
         "meta": {
                 "periodo": {
                     "desde": desde.isoformat() if desde else None,
@@ -442,9 +464,7 @@ def exportar_datos_ia(request):
             "generado_en": timezone.now().isoformat(),
         },
         "dashboard": {
-            "resumen": dashboard_resumen(
-                desde, hasta, incluir_historial=incluir_historial
-            ),
+            "resumen": resumen_data,
             "produccion": dashboard_produccion(desde, hasta),
             "clientes": dashboard_clientes(desde, hasta),
             "fidelidad": dashboard_fidelidad(desde, hasta),
