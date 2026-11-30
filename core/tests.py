@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -25,6 +26,7 @@ from core.services import (
     movimientos_financieros,
     normalizar_periodo,
     proyeccion_flujo_caja_4_semanas,
+    resumen_para_ia,
     secciones_rentabilidad_ia,
     ServicioUtilidadRetirable,
     tasa_cambio,
@@ -1420,3 +1422,163 @@ class RecomendacionesFinancierasApiTests(TestCase):
             hasta=None,
             incluir_historial=True,
         )
+
+
+class ResumenParaIATests(TestCase):
+    def _resumen(self):
+        return {
+            'meta': {
+                'desde': '2026-01-01',
+                'hasta': '2026-11-29',
+                'modo': 'anual',
+            },
+            'kpis': {
+                'saldo_caja_cup': 100000.0,
+                'saldo_caja_usd': 80.0,
+                'saldo_caja_usd_equiv_cup': 78000.0,
+                'total_disponible_cup': 178000.0,
+                'efectivo_ultimo_arqueo_cup': 90000.0,
+                'tarjeta_ultimo_arqueo_cup': 40000.0,
+                'fecha_ultimo_arqueo': '2026-11-28',
+                'margen_operativo': 31.5,
+                'ingresos_caja_mes': 404126.01,
+                'deuda_clientes': 1000.0,
+                'dinero_proyectado': 91302.0,
+            },
+            'recomendaciones': {
+                'sueldos': {
+                    'recomendacion': 'Puedes aumentar la nómina.',
+                    'monto_sugerido': 4000.0,
+                    'justificacion': 'Saldo suficiente.',
+                    'nivel_confianza': 'alta',
+                },
+                'marketing': {
+                    'recomendacion': 'No aumentes marketing.',
+                    'monto_sugerido': 0.0,
+                    'justificacion': 'Margen bajo.',
+                    'nivel_confianza': 'alta',
+                },
+                'utilidades': {
+                    'recomendacion': 'Puedes retirar utilidades.',
+                    'monto_sugerido': 45651.0,
+                    'justificacion': 'Utilidad disponible.',
+                    'nivel_confianza': 'alta',
+                },
+            },
+        }
+
+    def _proyeccion(self):
+        return {
+            'meta': {
+                'origen_saldo_inicial': 'arqueo',
+                'fecha_ultimo_arqueo': '2026-11-28',
+                'origen_nomina': 'salarios_empleados_activos_mas_bonos',
+                'nomina_mensual_cup': 40000.0,
+                'nomina_semanal_cup': 10000.0,
+                'bonos_adicionales_mensuales_cup': 0.0,
+                'gasto_fijo_mensual_cup': 23143.0,
+                'origen_gastos_fijos': 'historico_30_dias',
+            },
+            'kpis': {
+                'saldo_inicial_cup': 178002.0,
+                'saldo_minimo_cup': 141280.5,
+                'saldo_final_cup': 169804.0,
+                'entradas_4_semanas_cup': 100000.0,
+                'salidas_4_semanas_cup': 142423.0,
+                'flujo_neto_4_semanas_cup': -8198.0,
+                'riesgo_liquidez': False,
+                'semana_riesgo': None,
+                'electricidad_4_semanas_cup': 1000.0,
+            },
+            'inventario_alerta': {
+                'necesita_comprar': False,
+                'pedidos_en_taller': 49,
+                'pedidos_con_falta': 0,
+                'total_a_comprar_cup': 0.0,
+            },
+        }
+
+    def _utilidad(self):
+        return {
+            'utilidad_retirable': 91302.0,
+            'efectivo': {
+                'saldo_cup': 99602.0,
+                'saldo_usd': 80.0,
+                'tasa_cambio': 980.0,
+                'total_cup': 178002.0,
+            },
+            'obligaciones': {
+                'deuda_proveedores': 57200.0,
+                'salarios_pendientes': 0.0,
+                'gasto_fijo_mensual': 57800.0,
+                'total': 57800.0,
+                'reserva_porcentaje': 50.0,
+                'reserva': 28900.0,
+                'total_con_reserva': 86700.0,
+            },
+            'utilidad_acumulada': {'total': 177408.14},
+        }
+
+    def test_calculo_del_fondo_minimo_y_prompt(self):
+        resumen = self._resumen()
+        data = resumen_para_ia(
+            resumen=resumen,
+            proyeccion=self._proyeccion(),
+            utilidad=self._utilidad(),
+            tasa=Decimal('1000'),
+            advertencia_tasa='',
+        )
+
+        fondo = data['fondo_minimo']
+        self.assertEqual(fondo['fondo_por_nomina_3x_cup'], 120000.0)
+        self.assertEqual(fondo['fondo_operativo_3_meses_cup'], 192429.0)
+        self.assertEqual(fondo['fondo_integral_con_obligaciones_cup'], 279129.0)
+        self.assertEqual(fondo['brecha_operativa_cup'], 14427.0)
+        self.assertEqual(fondo['brecha_integral_cup'], 101127.0)
+        self.assertFalse(fondo['alcanza_fondo_operativo'])
+        self.assertEqual(
+            data['costos_mensuales']['costo_fijo_total_mensual_cup'], 64143.0
+        )
+        self.assertEqual(data['recomendaciones'], resumen['recomendaciones'])
+        self.assertIn('Actua como asesor financiero', data['prompt_para_ia'])
+        self.assertIn('$192,429.00', data['prompt_para_ia'])
+        self.assertIn('$279,129.00', data['prompt_para_ia'])
+        self.assertIn('Fondo operativo minimo', data['prompt_para_ia'])
+
+    def test_exportar_ia_incluye_resumen_primero(self):
+        resumen = self._resumen()
+        with patch(
+            'core.views.tasa_cambio',
+            return_value=(Decimal('1000'), ''),
+        ), patch(
+            'core.views.dashboard_resumen',
+            return_value=resumen,
+        ), patch(
+            'core.views.proyeccion_flujo_caja_4_semanas',
+            return_value=self._proyeccion(),
+        ), patch(
+            'core.views.ServicioUtilidadRetirable.calcular',
+            return_value=self._utilidad(),
+        ), patch(
+            'core.views.secciones_rentabilidad_ia',
+            return_value={},
+        ), patch(
+            'core.views.dashboard_produccion',
+            return_value={},
+        ), patch(
+            'core.views.dashboard_clientes',
+            return_value={},
+        ), patch(
+            'core.views.dashboard_fidelidad',
+            return_value={},
+        ):
+            response = self.client.get('/exportar-ia/')
+
+        self.assertEqual(response.status_code, 200)
+        payload = json.loads(response.content)
+        self.assertEqual(list(payload)[0], 'resumen_para_ia')
+        self.assertEqual(
+            payload['resumen_para_ia']['fondo_minimo']['fondo_operativo_3_meses_cup'],
+            192429.0,
+        )
+        self.assertEqual(payload['dashboard']['resumen'], resumen)

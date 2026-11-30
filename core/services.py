@@ -4657,3 +4657,238 @@ def generar_recomendaciones_financieras(
             confianza_utilidades,
         ),
     }
+
+
+def resumen_para_ia(
+    desde=None,
+    hasta=None,
+    incluir_historial=False,
+    resumen=None,
+    proyeccion=None,
+    utilidad=None,
+    recomendaciones=None,
+    tasa=None,
+    advertencia_tasa=None,
+):
+    def _dec(valor, default=Decimal('0')):
+        if valor is None or valor == '':
+            return Decimal(default)
+        try:
+            return Decimal(str(valor))
+        except (InvalidOperation, TypeError, ValueError):
+            return Decimal(default)
+
+    def _num(valor):
+        return float(_dec(valor).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+
+    def _texto(valor):
+        return f'${_num(valor):,.2f}'
+
+    if tasa is None or advertencia_tasa is None:
+        tasa_auto, advertencia_auto = tasa_cambio()
+        tasa = tasa_auto if tasa is None else tasa
+        advertencia_tasa = (
+            advertencia_auto if advertencia_tasa is None else advertencia_tasa
+        )
+    if resumen is None:
+        resumen = dashboard_resumen(desde, hasta, incluir_historial)
+    if proyeccion is None:
+        proyeccion = proyeccion_flujo_caja_4_semanas()
+    if utilidad is None:
+        utilidad = ServicioUtilidadRetirable.calcular(
+            desde, hasta, incluir_historial
+        )
+    if recomendaciones is None:
+        recomendaciones = (
+            resumen.get('recomendaciones')
+            or generar_recomendaciones_financieras(
+                desde,
+                hasta,
+                incluir_historial,
+                resumen=resumen,
+                proyeccion=proyeccion,
+            )
+        )
+
+    kpis = resumen.get('kpis') or {}
+    meta_resumen = resumen.get('meta') or {}
+    kpis_proyeccion = proyeccion.get('kpis') or {}
+    meta_proyeccion = proyeccion.get('meta') or {}
+    efectivo = utilidad.get('efectivo') or {}
+    obligaciones = utilidad.get('obligaciones') or {}
+    utilidad_acumulada = utilidad.get('utilidad_acumulada') or {}
+    inventario = proyeccion.get('inventario_alerta') or {}
+
+    liquidez_real = _dec(efectivo.get('total_cup'))
+    nomina_mensual = _dec(meta_proyeccion.get('nomina_mensual_cup'))
+    bonos = _dec(meta_proyeccion.get('bonos_adicionales_mensuales_cup'))
+    gasto_fijo = _dec(meta_proyeccion.get('gasto_fijo_mensual_cup'))
+    electricidad = _dec(kpis_proyeccion.get('electricidad_4_semanas_cup'))
+    costo_fijo_mensual = nomina_mensual + gasto_fijo + electricidad
+    obligaciones_con_reserva = _dec(obligaciones.get('total_con_reserva'))
+    saldo_minimo = _dec(kpis_proyeccion.get('saldo_minimo_cup'))
+
+    fondo_por_nomina = nomina_mensual * Decimal('3')
+    fondo_operativo = costo_fijo_mensual * Decimal('3')
+    fondo_integral = fondo_operativo + obligaciones_con_reserva
+    brecha_operativa = fondo_operativo - liquidez_real
+    brecha_integral = fondo_integral - liquidez_real
+
+    contexto = {
+        'desde': meta_resumen.get('desde', ''),
+        'hasta': meta_resumen.get('hasta', ''),
+        'modo': meta_resumen.get('modo', ''),
+        'moneda_base': 'CUP',
+        'tasa_cambio': _num(tasa),
+        'advertencia_tasa': advertencia_tasa or '',
+        'fecha_corte_financiero': FECHA_CORTE_FINANCIERO.isoformat(),
+        'referencia_corte': REFERENCIA_CORTE_FINANCIERO,
+        'generado_en': timezone.now().isoformat(),
+    }
+    liquidez = {
+        'efectivo_real_total_cup': _num(liquidez_real),
+        'saldo_caja_cup': _num(kpis.get('saldo_caja_cup')),
+        'saldo_caja_usd': _num(kpis.get('saldo_caja_usd')),
+        'saldo_caja_usd_equiv_cup': _num(kpis.get('saldo_caja_usd_equiv_cup')),
+        'total_disponible_cup': _num(kpis.get('total_disponible_cup')),
+        'efectivo_fisico_ultimo_arqueo_cup': _num(
+            kpis.get('efectivo_ultimo_arqueo_cup')
+        ),
+        'transferencia_tarjeta_ultimo_arqueo_cup': _num(
+            kpis.get('tarjeta_ultimo_arqueo_cup')
+        ),
+        'origen': meta_proyeccion.get('origen_saldo_inicial', ''),
+        'fecha_ultimo_arqueo': (
+            kpis.get('fecha_ultimo_arqueo')
+            or meta_proyeccion.get('fecha_ultimo_arqueo')
+            or ''
+        ),
+    }
+    costos_mensuales = {
+        'nomina_mensual_cup': _num(nomina_mensual),
+        'bonos_adicionales_cup': _num(bonos),
+        'origen_nomina': meta_proyeccion.get('origen_nomina', ''),
+        'gasto_fijo_mensual_cup': _num(gasto_fijo),
+        'origen_gastos_fijos': meta_proyeccion.get('origen_gastos_fijos', ''),
+        'electricidad_mensual_cup': _num(electricidad),
+        'costo_fijo_total_mensual_cup': _num(costo_fijo_mensual),
+    }
+    obligaciones_y_reserva = {
+        'deuda_proveedores_cup': _num(obligaciones.get('deuda_proveedores')),
+        'salarios_pendientes_cup': _num(obligaciones.get('salarios_pendientes')),
+        'gasto_fijo_mensual_cup': _num(obligaciones.get('gasto_fijo_mensual')),
+        'total_obligaciones_cup': _num(obligaciones.get('total')),
+        'reserva_porcentaje': _num(obligaciones.get('reserva_porcentaje')),
+        'reserva_cup': _num(obligaciones.get('reserva')),
+        'total_con_reserva_cup': _num(obligaciones_con_reserva),
+    }
+    flujo = {
+        'saldo_inicial_cup': _num(kpis_proyeccion.get('saldo_inicial_cup')),
+        'saldo_minimo_cup': _num(saldo_minimo),
+        'saldo_final_cup': _num(kpis_proyeccion.get('saldo_final_cup')),
+        'entradas_4_semanas_cup': _num(
+            kpis_proyeccion.get('entradas_4_semanas_cup')
+        ),
+        'salidas_4_semanas_cup': _num(
+            kpis_proyeccion.get('salidas_4_semanas_cup')
+        ),
+        'flujo_neto_4_semanas_cup': _num(
+            kpis_proyeccion.get('flujo_neto_4_semanas_cup')
+        ),
+        'riesgo_liquidez': bool(kpis_proyeccion.get('riesgo_liquidez')),
+        'semana_riesgo': kpis_proyeccion.get('semana_riesgo'),
+    }
+    fondo_minimo = {
+        'fondo_por_nomina_3x_cup': _num(fondo_por_nomina),
+        'fondo_operativo_3_meses_cup': _num(fondo_operativo),
+        'fondo_integral_con_obligaciones_cup': _num(fondo_integral),
+        'fondo_recomendado_cup': _num(fondo_operativo),
+        'liquidez_real_cup': _num(liquidez_real),
+        'brecha_operativa_cup': _num(brecha_operativa),
+        'brecha_integral_cup': _num(brecha_integral),
+        'alcanza_fondo_operativo': brecha_operativa <= 0,
+    }
+    rentabilidad = {
+        'margen_operativo_pct': _num(kpis.get('margen_operativo')),
+        'ingresos_caja_mes_cup': _num(kpis.get('ingresos_caja_mes')),
+        'utilidad_acumulada_cup': _num(utilidad_acumulada.get('total')),
+        'utilidad_retirable_cup': _num(utilidad.get('utilidad_retirable')),
+        'deuda_clientes_cup': _num(kpis.get('deuda_clientes')),
+        'dinero_proyectado_cup': _num(kpis.get('dinero_proyectado')),
+    }
+    inventario_resumen = {
+        'necesita_comprar': bool(inventario.get('necesita_comprar')),
+        'pedidos_en_taller': int(inventario.get('pedidos_en_taller') or 0),
+        'pedidos_con_falta': int(inventario.get('pedidos_con_falta') or 0),
+        'total_a_comprar_cup': _num(inventario.get('total_a_comprar_cup')),
+    }
+    reglas = {
+        'fondo_minimo_operativo': (
+            '3 * (nomina_mensual_cup + gasto_fijo_mensual_cup + '
+            'electricidad_mensual_cup)'
+        ),
+        'aumento_sueldos': (
+            'si saldo_minimo_cup > 3 * nomina_mensual_cup, sugerir 10% o 15% '
+            'de la nomina mensual'
+        ),
+        'marketing': (
+            'si margen_operativo_pct > 40 y saldo_minimo_cup > 0, sugerir 5% o '
+            '10% de ingresos_caja_mes_cup'
+        ),
+        'retiro_utilidades': (
+            '50% de MIN(efectivo_real - obligaciones_con_reserva, '
+            'utilidad_acumulada)'
+        ),
+        'reserva_obligaciones_pct': _num(obligaciones.get('reserva_porcentaje')),
+    }
+    advertencias = [
+        'La liquidez real puede incluir transferencias o tarjeta cuando viene de arqueo; usa efectivo_fisico_ultimo_arqueo_cup si necesitas efectivo fisico.',
+        'El saldo minimo a 4 semanas es una proyeccion con pedidos actuales y no depende de los filtros de fecha del dashboard.',
+        'Si origen_gastos_fijos es historico_30_dias, el gasto fijo se estimo de movimientos recientes y no de un parametro configurado.',
+        'El diseno queda excluido del flujo; la electricidad se paga una sola vez al mes en la Semana 1.',
+        'La utilidad retirable ya descuenta obligaciones con reserva; no vuelvas a restar esas obligaciones al dar el consejo.',
+    ]
+    brecha_texto = (
+        _texto(brecha_operativa) if brecha_operativa > 0 else 'sin brecha'
+    )
+    lineas_recomendaciones = [
+        (
+            f'- {clave}: {bloque.get("recomendacion", "")} '
+            f'Monto {_texto(bloque.get("monto_sugerido"))}. '
+            f'Confianza {bloque.get("nivel_confianza", "")}. '
+            f'{bloque.get("justificacion", "")}'
+        )
+        for clave, bloque in (recomendaciones or {}).items()
+    ]
+    prompt_para_ia = '\n'.join([
+        'Actua como asesor financiero conservador de una editorial y encuadernacion en Cuba.',
+        'Usa solo estos datos, en CUP salvo que se indique lo contrario. No inventes cifras.',
+        'Responde con: 1) fondo minimo que debe mantener, 2) si puede aumentar salarios y cuanto, 3) cuanto invertir en marketing, 4) cuanto retirar como utilidad, 5) riesgos y proximos pasos.',
+        f'Liquidez real: {_texto(liquidez_real)}. Saldo minimo proyectado a 4 semanas: {_texto(saldo_minimo)}.',
+        f'Nomina mensual: {_texto(nomina_mensual)}. Gasto fijo mensual: {_texto(gasto_fijo)}. Electricidad mensual: {_texto(electricidad)}.',
+        f'Obligaciones con reserva: {_texto(obligaciones_con_reserva)}. Margen operativo: {_num(kpis.get("margen_operativo")):.1f}%. Ingresos de caja del mes: {_texto(kpis.get("ingresos_caja_mes"))}.',
+        f'Fondo operativo minimo calculado: {_texto(fondo_operativo)}. Fondo integral con obligaciones: {_texto(fondo_integral)}. Brecha operativa: {brecha_texto}.',
+        'Reglas del negocio: ' + ' '.join(f'{clave} = {valor}.' for clave, valor in reglas.items()),
+        'Recomendaciones ya calculadas por el sistema:',
+        *lineas_recomendaciones,
+        'Advertencias: ' + ' '.join(advertencias),
+    ])
+
+    return {
+        'instrucciones': (
+            'Este resumen es compacto y autosuficiente. Usalo como contexto para '
+            'asesorar sobre liquidez, salarios, marketing y retiro de utilidades.'
+        ),
+        'prompt_para_ia': prompt_para_ia,
+        'contexto': contexto,
+        'liquidez': liquidez,
+        'costos_mensuales': costos_mensuales,
+        'obligaciones_y_reserva': obligaciones_y_reserva,
+        'flujo_proyectado_4_semanas': flujo,
+        'fondo_minimo': fondo_minimo,
+        'rentabilidad': rentabilidad,
+        'inventario': inventario_resumen,
+        'recomendaciones': recomendaciones,
+        'reglas_usadas': reglas,
+        'advertencias': advertencias,
+    }
