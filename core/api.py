@@ -8,16 +8,19 @@ from .services import (
     FECHA_CORTE_FINANCIERO,
     REFERENCIA_CORTE_FINANCIERO,
     dashboard_clientes,
+    dashboard_distribucion_utilidades,
     dashboard_fidelidad,
+    dashboard_finanzas,
     dashboard_leads,
     dashboard_produccion,
     dashboard_resumen,
     normalizar_periodo,
+    proyeccion_flujo_caja_4_semanas,
     tasa_cambio,
 )
 
 
-DASHBOARD_CACHE_VERSION = 16
+DASHBOARD_CACHE_VERSION = 33
 DASHBOARD_CACHE_TTL = 300
 
 
@@ -50,6 +53,18 @@ def _calcular_dashboard_data(tab, desde, hasta, modo):
         data = dashboard_resumen(
             desde, hasta, incluir_historial=incluir_historial
         )
+    elif tab == 'finanzas':
+        data = dashboard_finanzas(
+            desde, hasta, incluir_historial=incluir_historial
+        )
+    elif tab == 'flujo_caja_proyectado':
+        data = proyeccion_flujo_caja_4_semanas(
+            desde, hasta, incluir_historial=incluir_historial
+        )
+    elif tab == 'distribucion_utilidades':
+        data = dashboard_distribucion_utilidades(
+            desde, hasta, incluir_historial=incluir_historial
+        )
     elif tab == 'produccion':
         data = dashboard_produccion(desde, hasta)
     elif tab == 'fidelidad':
@@ -71,7 +86,16 @@ def _calcular_dashboard_data(tab, desde, hasta, modo):
 
 
 def obtener_dashboard_data(tab, desde_str='', hasta_str='', modo=''):
-    if tab not in ('resumen', 'produccion', 'clientes', 'fidelidad', 'leads'):
+    if tab not in (
+        'resumen',
+        'finanzas',
+        'flujo_caja_proyectado',
+        'produccion',
+        'clientes',
+        'fidelidad',
+        'leads',
+        'distribucion_utilidades',
+    ):
         raise ValueError('Tab no válida')
 
     desde, hasta, modo = normalizar_periodo(desde_str, hasta_str, modo)

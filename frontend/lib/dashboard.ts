@@ -1,5 +1,7 @@
 export type DashboardTab =
   | "resumen"
+  | "finanzas"
+  | "flujo_caja_proyectado"
   | "produccion"
   | "clientes"
   | "fidelidad"
@@ -17,6 +19,22 @@ export type DashboardMeta = {
   advertencia_tasa?: boolean;
   formula_ganancia?: string;
   formula_punto_equilibrio?: string;
+  fecha_inicio?: string;
+  fecha_fin?: string;
+  origen_saldo_inicial?: string;
+  fecha_ultimo_arqueo?: string | null;
+  origen_gastos_fijos?: string;
+  gasto_fijo_mensual_cup?: number;
+  gasto_fijo_semanal_cup?: number;
+  origen_nomina?: string;
+  nomina_mensual_cup?: number;
+  nomina_semanal_cup?: number;
+  bonos_adicionales_mensuales_cup?: number;
+  metodo_anticipos?: string;
+  metodo_liquidaciones?: string;
+  metodo_materiales?: string;
+  metodo_electricidad?: string;
+  metodo_proveedores?: string;
 };
 
 export type ResumenKpis = {
@@ -104,6 +122,18 @@ export type TendenciaMes = {
   gastos: number;
 };
 
+export type VentaMensual = {
+  mes: string;
+  pedidos: number;
+  dinero: number;
+};
+
+export type PedidosCreadosMes = {
+  mes: string;
+  pedidos: number;
+  [anio: string]: string | number;
+};
+
 export type ProyeccionMes = {
   mes: string;
   ingresos: number;
@@ -120,6 +150,30 @@ export type FlujoDineroMes = {
   mes: string;
   entradas: number;
   salidas: number;
+};
+
+export type GastoCajaLibroMes = {
+  mes: string;
+  gasto_caja: number;
+  gasto_libros: number;
+  pendiente: number;
+};
+
+export type GastoCajaLibroMaterial = {
+  material_id: number | null;
+  material: string;
+  unidad: string;
+  serie: GastoCajaLibroMes[];
+  totales: {
+    gasto_caja: number;
+    gasto_libros: number;
+    pendiente: number;
+  };
+};
+
+export type GastoCajaVsGastoLibros = {
+  resumen: GastoCajaLibroMes[];
+  materiales: GastoCajaLibroMaterial[];
 };
 
 export type TendenciaMensual = IngresoGastoMes & {
@@ -180,6 +234,21 @@ export type Consejo = {
   texto: string;
 };
 
+export type NivelConfianza = "alta" | "media" | "baja";
+
+export type RecomendacionFinanciera = {
+  recomendacion: string;
+  monto_sugerido: number;
+  justificacion: string;
+  nivel_confianza: NivelConfianza;
+};
+
+export type RecomendacionesFinancieras = {
+  sueldos: RecomendacionFinanciera;
+  marketing: RecomendacionFinanciera;
+  utilidades: RecomendacionFinanciera;
+};
+
 export type DashboardResumen = {
   meta: DashboardMeta;
   kpis: ResumenKpis;
@@ -189,6 +258,10 @@ export type DashboardResumen = {
   categorias_gastos: DesgloseIngreso[];
   costo_unitario: CostoUnitario[];
   tendencia: TendenciaMes[];
+  ventas_mensuales: VentaMensual[];
+  pedidos_creados_por_mes: PedidosCreadosMes[];
+  pedidos_creados_anios: number[];
+  gasto_caja_vs_gasto_libros: GastoCajaVsGastoLibros;
   ingresos_vs_gastos: IngresoGastoMes[];
   flujo_dinero_real: FlujoDineroMes[];
   tendencia_mensual: TendenciaMensual[];
@@ -200,6 +273,7 @@ export type DashboardResumen = {
   analisis_categorias: AnalisisCategoria[];
   ticket_por_categoria: TicketCategoria[];
   consejos: Consejo[];
+  recomendaciones?: RecomendacionesFinancieras;
 };
 
 export type ProduccionKpis = {
@@ -226,15 +300,6 @@ export type RankingLibro = {
   pedidos: number;
   clientes: number;
   ventas: number;
-};
-
-export type LibroReciente = {
-  id: number;
-  titulo: string;
-  autor: string;
-  fecha: string;
-  pedidos: number;
-  clientes: number;
 };
 
 export type PedidosMesSerie = {
@@ -272,7 +337,6 @@ export type DashboardProduccion = {
   kpis: ProduccionKpis;
   top10_data: TopLibro[];
   ranking_data: RankingLibro[];
-  recientes_data: LibroReciente[];
   comportamiento_pedidos_mes: ComportamientoPedidoMes[];
   tiempos_por_estado: TiempoEstado[];
   pedidos_estancados_data: PedidoEstancado[];
@@ -318,6 +382,162 @@ export type DashboardClientes = {
   frecuencia_data: FrecuenciaData;
   clientes_vip_lista: ClienteResumen[];
   clientes_riesgo_lista: ClienteResumen[];
+};
+
+export type LiquidezReal = {
+  origen: "arqueo" | "sistema";
+  saldo_cup: number;
+  efectivo_cup: number;
+  transferencia_cup: number;
+  saldo_usd: number;
+  usd_equiv_cup: number;
+  total_cup: number;
+  saldo_sistema_cup: number;
+  saldo_sistema_usd: number;
+  diferencia_cup: number;
+  fecha_ultimo_arqueo: string | null;
+};
+
+export type FinanzasKpis = {
+  total_ingresos: number;
+  total_gastos: number;
+  utilidades: number;
+  margen_ganancia: number;
+  total_recaudado_ventas: number;
+  ganancia_promedio_pedido: number;
+  pendientes_por_cobrar: number;
+  pasivos: number;
+  dinero_proyectado: number;
+  efectivo_arqueo: number;
+  liquidez_estado: "perfecta" | "comprometida" | "riesgo";
+  liquidez_mensaje: string;
+};
+
+export type DashboardFinanzas = {
+  meta?: DashboardMeta;
+  kpis: FinanzasKpis;
+  tendencia_mensual: TendenciaMensual[];
+  liquidez_real: LiquidezReal;
+};
+
+export type MaterialFaltanteDetalle = {
+  clave: string;
+  material_id: number | null;
+  material: string;
+  unidad: string;
+  requerido: number;
+  ya_consumido: number;
+  stock_aplicado: number;
+  falta: number;
+  costo_unitario: number;
+  costo_estimado_cup: number;
+  costo_cubierto_cup: number;
+  costo_falta_cup: number;
+};
+
+export type MaterialFaltanteResumen = {
+  clave: string;
+  material: string;
+  unidad: string;
+  cantidad: number;
+  costo_unitario: number;
+  costo_falta_cup: number;
+};
+
+export type PedidoMaterialesDetalle = {
+  pedido_id: number;
+  pedido: string;
+  cliente: string | null;
+  libro: string | null;
+  estado: string | null;
+  fecha_entrega: string | null;
+  paginas: number;
+  cantidad: number;
+  costo_estimado_cup: number;
+  costo_cubierto_cup: number;
+  material_faltante_cup: number;
+  suma_a_proyeccion: boolean;
+  materiales: MaterialFaltanteDetalle[];
+};
+
+export type MaterialesDetalle = {
+  criterio: string;
+  stock_inicial: {
+    material_id: number;
+    nombre: string;
+    unidad: string;
+    stock_actual: number;
+    costo_promedio: number;
+  }[];
+  pedidos: PedidoMaterialesDetalle[];
+  total_estimado_cup: number;
+  total_cubierto_cup: number;
+  total_faltante_cup: number;
+};
+
+export type InventarioAlerta = {
+  necesita_comprar: boolean;
+  criterio: string;
+  pedidos_en_taller: number;
+  pedidos_con_falta: number;
+  total_a_comprar_cup: number;
+  materiales_faltantes: MaterialFaltanteResumen[];
+  pedidos_afectados: {
+    pedido_id: number;
+    pedido: string;
+    material_faltante_cup: number;
+  }[];
+};
+
+export type SemanaFlujoCaja = {
+  numero: number;
+  semana: string;
+  desde: string;
+  hasta: string;
+  pedidos_anticipo: number;
+  pedidos_liquidacion: number;
+  pedidos_produccion: number;
+  servicios_proveedor: number;
+  anticipos_cup: number;
+  liquidaciones_cup: number;
+  materiales_cup: number;
+  electricidad_cup: number;
+  proveedores_cup: number;
+  gastos_fijos_cup: number;
+  nomina_cup: number;
+  entradas_cup: number;
+  salidas_cup: number;
+  flujo_neto_cup: number;
+  saldo_acumulado_cup: number;
+  riesgo_liquidez: boolean;
+};
+
+export type DashboardFlujoCajaProyectado = {
+  meta?: DashboardMeta;
+  kpis: {
+    saldo_inicial_cup: number;
+    saldo_final_cup: number;
+    saldo_minimo_cup: number;
+    entradas_4_semanas_cup: number;
+    salidas_4_semanas_cup: number;
+    flujo_neto_4_semanas_cup: number;
+    materiales_4_semanas_cup: number;
+    pedidos_materiales_revisados: number;
+    pedidos_con_material_faltante: number;
+    materiales_stock_suficiente: boolean;
+    pedidos_en_taller: number;
+    pedidos_en_taller_con_falta: number;
+    compras_materiales_necesarias_cup: number;
+    electricidad_4_semanas_cup: number;
+    proveedores_4_semanas_cup: number;
+    gastos_fijos_4_semanas_cup: number;
+    nomina_4_semanas_cup: number;
+    riesgo_liquidez: boolean;
+    semana_riesgo: string | null;
+  };
+  materiales_detalle?: MaterialesDetalle;
+  inventario_alerta?: InventarioAlerta;
+  semanas: SemanaFlujoCaja[];
 };
 
 export type FidelidadKpis = {
@@ -428,8 +648,89 @@ export type DashboardLeads = {
   }[];
 };
 
+export type ParticipacionUtilidad = {
+  id: number;
+  nombre: string;
+  porcentaje: number;
+  monto_disponible: number;
+};
+
+export type RetiroUtilidadItem = {
+  id: number;
+  origen: "RetiroUtilidad" | "PagoNomina";
+  fecha: string;
+  propietario_id: number;
+  propietario: string;
+  importe: number;
+  moneda: "CUP" | "USD";
+  tasa_cambio: number;
+  monto_cup_equivalente: number;
+  metodo: string;
+  observaciones: string;
+};
+
+export type DashboardDistribucionUtilidades = {
+  meta?: DashboardMeta;
+  kpis: {
+    utilidad_retirable: number;
+    efectivo_cup: number;
+    obligaciones_cup: number;
+    salarios_pendientes_cup: number;
+    reserva_cup: number;
+    utilidad_acumulada_cup: number;
+    total_retirado_cup: number;
+  };
+  desglose: {
+    utilidad_retirable: number;
+    efectivo: {
+      saldo_cup: number;
+      saldo_usd: number;
+      tasa_cambio: number;
+      total_cup: number;
+    };
+    obligaciones: {
+      deuda_proveedores: number;
+      salarios_brutos: number;
+      salarios_pagados: number;
+      salarios_pendientes: number;
+      gasto_fijo_mensual: number;
+      total: number;
+      reserva_porcentaje: number;
+      reserva: number;
+      total_con_reserva: number;
+    };
+    utilidad_acumulada: {
+      ingresos: number;
+      costos_produccion: number;
+      gastos_operativos: number;
+      distribuciones: number;
+      total: number;
+    };
+    participaciones: {
+      propietarios: ParticipacionUtilidad[];
+      total_porcentaje: number;
+      valido: boolean;
+    };
+  };
+  participaciones: {
+    propietarios: ParticipacionUtilidad[];
+    total_porcentaje: number;
+    valido: boolean;
+  };
+  historial: RetiroUtilidadItem[];
+  parametros: {
+    porcentaje_reserva_seguridad: number;
+    gasto_operativo_fijo_mensual: number;
+    tasa_cambio: number;
+    participacion_dueno_1: number;
+    participacion_dueno_2: number;
+  };
+};
+
 export type DashboardData =
   | DashboardResumen
+  | DashboardFinanzas
+  | DashboardFlujoCajaProyectado
   | DashboardProduccion
   | DashboardClientes
   | DashboardFidelidad
@@ -437,6 +738,8 @@ export type DashboardData =
 
 export const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
   { id: "resumen", label: "Resumen" },
+  { id: "finanzas", label: "Finanzas" },
+  { id: "flujo_caja_proyectado", label: "Flujo de Caja Proyectado" },
   { id: "produccion", label: "Producción" },
   { id: "clientes", label: "Clientes" },
   { id: "fidelidad", label: "Fidelidad" },
@@ -446,6 +749,8 @@ export const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
 export function isDashboardTab(value: string | undefined): value is DashboardTab {
   return (
     value === "resumen" ||
+    value === "finanzas" ||
+    value === "flujo_caja_proyectado" ||
     value === "produccion" ||
     value === "clientes" ||
     value === "fidelidad" ||

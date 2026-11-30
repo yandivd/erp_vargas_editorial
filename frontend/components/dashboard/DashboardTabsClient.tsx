@@ -6,6 +6,8 @@ import ClientesTab from "@/components/dashboard/ClientesTab";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import DashboardTabSkeleton from "@/components/dashboard/DashboardTabSkeleton";
 import FidelidadTab from "@/components/dashboard/FidelidadTab";
+import FinanzasTab from "@/components/dashboard/FinanzasTab";
+import FlujoCajaProyectadoTab from "@/components/dashboard/FlujoCajaProyectadoTab";
 import LeadsTab from "@/components/dashboard/LeadsTab";
 import ProduccionTab from "@/components/dashboard/ProduccionTab";
 import ResumenTab from "@/components/dashboard/ResumenTab";
@@ -14,7 +16,9 @@ import {
   DASHBOARD_TABS,
   type DashboardClientes,
   type DashboardData,
+  type DashboardFinanzas,
   type DashboardFidelidad,
+  type DashboardFlujoCajaProyectado,
   type DashboardLeads,
   type DashboardMeta,
   type DashboardPeriodMode,
@@ -40,6 +44,16 @@ type IdleWindow = Window & {
 const PREFETCH_TABS = DASHBOARD_TABS.map((item) => item.id).filter(
   (id) => id !== "leads",
 );
+
+const DASHBOARD_ENDPOINTS: Record<DashboardTab, string> = {
+  resumen: "resumen",
+  finanzas: "finanzas",
+  flujo_caja_proyectado: "flujo-caja-proyectado",
+  produccion: "produccion",
+  clientes: "clientes",
+  fidelidad: "fidelidad",
+  leads: "leads",
+};
 
 function cacheKey(
   tab: DashboardTab,
@@ -123,7 +137,7 @@ export default function DashboardTabsClient({
       const queryString = query.toString();
 
       const request = apiFetch<DashboardData>(
-        `dashboard/${target}${queryString ? `?${queryString}` : ""}`,
+        `dashboard/${DASHBOARD_ENDPOINTS[target]}${queryString ? `?${queryString}` : ""}`,
       )
         .then((data) => {
           setDataByKey((previous) => ({ ...previous, [key]: data }));
@@ -245,6 +259,12 @@ function renderTab(tab: DashboardTab, data: DashboardData) {
   switch (tab) {
     case "resumen":
       return <ResumenTab data={data as DashboardResumen} />;
+    case "finanzas":
+      return <FinanzasTab data={data as DashboardFinanzas} />;
+    case "flujo_caja_proyectado":
+      return (
+        <FlujoCajaProyectadoTab data={data as DashboardFlujoCajaProyectado} />
+      );
     case "produccion":
       return <ProduccionTab data={data as DashboardProduccion} />;
     case "clientes":

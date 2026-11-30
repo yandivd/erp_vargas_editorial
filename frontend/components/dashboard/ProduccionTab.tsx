@@ -116,7 +116,7 @@ export default function ProduccionTab({ data }: { data: DashboardProduccion }) {
       </div>
 
       <SectionCard
-        title="Ranking de los 30 Más Vendidos"
+          title="Ranking de los 10 Más Vendidos"
         icon={<Trophy className="h-5 w-5 text-amber-500" aria-hidden="true" />}
       >
         <div className={tableWrapClass}>
@@ -216,37 +216,6 @@ export default function ProduccionTab({ data }: { data: DashboardProduccion }) {
             </tbody>
           </table>
         </div>
-      </SectionCard>
-
-      <SectionCard
-        title="10 Libros Más Recientes"
-        icon={<Clock className="h-5 w-5 text-emerald-600" aria-hidden="true" />}
-      >
-        {data.recientes_data.length ? (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {data.recientes_data.map((libro) => (
-              <div
-                key={libro.id}
-                className="rounded-xl border border-line p-3 transition hover:bg-slate-50"
-              >
-                <Link
-                  href={`/pedidos/catalogo/${libro.id}`}
-                  className="font-bold text-slate-900 no-underline hover:text-brand"
-                >
-                  {libro.titulo}
-                </Link>
-                <div className="text-sm text-muted">{libro.autor}</div>
-                <div className="mt-2 flex justify-between text-sm">
-                  <span>{integer(libro.pedidos)} pedidos</span>
-                  <span>{integer(libro.clientes)} clientes</span>
-                </div>
-                <div className="mt-1 text-xs text-muted">Último: {libro.fecha}</div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="mb-0 text-muted">Sin libros recientes.</p>
-        )}
       </SectionCard>
     </>
   );

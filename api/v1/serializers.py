@@ -7,7 +7,7 @@ from rest_framework import serializers
 from clientes.models import Cliente, Lead
 from clientes.services import ServicioFidelidad
 from empleados.models import Empleado, PagoNomina
-from finanzas.models import ActivoFijo, CierreCaja, MovimientoCaja
+from finanzas.models import ActivoFijo, CierreCaja, MovimientoCaja, RetiroUtilidad
 from finanzas.services import ServicioFinanzas
 from pedidos.models import (
     Book,
@@ -1658,4 +1658,65 @@ class PagarEmpleadoSerializer(serializers.Serializer):
         attrs['moneda'] = moneda
         attrs['tasa'] = tasa
         attrs.setdefault('concepto', 'SALARIO')
+        return attrs
+
+
+class RetiroUtilidadV1Serializer(serializers.ModelSerializer):
+    propietario_nombre = serializers.CharField(source='propietario.nombre', read_only=True)
+
+    class Meta:
+        model = RetiroUtilidad
+        fields = (
+            'id',
+            'fecha',
+            'propietario',
+            'propietario_nombre',
+            'importe',
+            'moneda',
+            'tasa_cambio',
+            'monto_cup_equivalente',
+            'metodo',
+            'observaciones',
+        )
+
+
+class RegistrarRetiroUtilidadSerializer(serializers.Serializer):
+    propietario_id = serializers.IntegerField(min_value=1)
+    importe = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal('0.01'),
+    )
+    moneda = serializers.ChoiceField(
+        choices=MovimientoCaja.MONEDA_CHOICES,
+        default='CUP',
+        required=False,
+    )
+    tasa = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=4,
+        min_value=Decimal('0.0001'),
+        required=False,
+        allow_null=True,
+    )
+    metodo = serializers.ChoiceField(
+        choices=MovimientoCaja.METODO_CHOICES,
+        default='EFECTIVO',
+        required=False,
+    )
+    observaciones = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        try:
+            monto, _, moneda, tasa = ServicioFinanzas.normalizar_pago(
+                attrs.get('importe'),
+                moneda_pago=attrs.get('moneda', 'CUP'),
+                tasa_cambio_aplicada=attrs.get('tasa'),
+            )
+        except ValueError as error:
+            raise serializers.ValidationError(str(error)) from error
+
+        attrs['importe'] = monto
+        attrs['moneda'] = moneda
+        attrs['tasa'] = tasa
         return attrs

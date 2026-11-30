@@ -1,10 +1,12 @@
+import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.management import call_command
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -20,13 +22,20 @@ from core.services import (
     dashboard_produccion,
     dashboard_resumen,
     exportar_rentabilidad_para_ia,
+    generar_recomendaciones_financieras,
     movimientos_financieros,
     normalizar_periodo,
+    proyeccion_flujo_caja_4_semanas,
+    resumen_para_ia,
     secciones_rentabilidad_ia,
+    ServicioUtilidadRetirable,
     tasa_cambio,
 )
+from empleados.models import Empleado, PagoNomina
 from finanzas.models import CierreCaja, MovimientoCaja
-from pedidos.models import Book, Estado, Pedido
+from inventario.models import Material, MovimientoInventario
+from pedidos.models import Book, Estado, Pedido, ServicioExterno
+from proveedores.models import Proveedor
 
 
 class DashboardFidelidadTests(TestCase):
@@ -583,6 +592,50 @@ class DashboardResumenLiquidezTests(TestCase):
         self.assertEqual(fila['entradas'], 700.0)
         self.assertEqual(fila['salidas'], 150.0)
 
+    def test_pedidos_creados_por_mes_usa_ventana_movil_de_12_meses(self):
+        estado = Estado.objects.create(nombre='Entregado', es_final=True)
+        libro = Book.objects.create(
+            titulo='Libro de prueba',
+            paginas=100,
+            precio=Decimal('1000'),
+        )
+        cliente = Cliente.objects.create(nombre='Cliente')
+        fechas = [
+            datetime(2024, 5, 20, 10, 0),
+            datetime(2025, 5, 12, 10, 0),
+            datetime(2025, 12, 15, 10, 0),
+            datetime(2026, 1, 10, 10, 0),
+            datetime(2026, 9, 5, 10, 0),
+            datetime(2026, 9, 20, 10, 0),
+            datetime(2026, 10, 10, 10, 0),
+            datetime(2026, 12, 15, 10, 0),
+        ]
+        for fecha in fechas:
+            pedido = Pedido.objects.create(
+                cliente=cliente,
+                libro=libro,
+                estado=estado,
+                cantidad=1,
+                precio_venta=Decimal('1000'),
+            )
+            Pedido.objects.filter(pk=pedido.pk).update(
+                fecha_pedido=timezone.make_aware(
+                    fecha, timezone.get_default_timezone()
+                )
+            )
+
+        filas = dashboard_resumen(
+            date(2026, 9, 1), date(2026, 10, 31), incluir_historial=True
+        )['pedidos_creados_por_mes']
+
+        self.assertEqual(len(filas), 12)
+        self.assertEqual(
+            [fila['pedidos'] for fila in filas],
+            [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 1],
+        )
+        self.assertEqual(filas[6]['2025'], 1)
+        self.assertEqual(filas[6]['2024'], 1)
+
 
 class DashboardPeriodoTests(TestCase):
     def test_periodo_por_defecto_es_anio_actual(self):
@@ -843,3 +896,689 @@ class CatalogoOcultoTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.visible.refresh_from_db()
         self.assertTrue(self.visible.oculto_catalogo)
+
+
+class DashboardFlujoCajaProyectadoTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.hoy = date(2026, 11, 29)
+        self._parametro('Tasa_cambio', Decimal('1000'))
+        self._parametro('gasto_operativo_fijo_mensual', Decimal('400'))
+        self._parametro('sueldo_dueno', Decimal('0'))
+        for clave in (
+            'precio_papel_paquete',
+            'precio_tinta_litro',
+            'precio_pegamento',
+            'precio_esquineros_paquete_usd',
+            'precio_cantos_pintados',
+            'precio_portada',
+            'precio_encuadernacion',
+            'precio_encuadernacion_grueso',
+            'electricidad_mensual',
+        ):
+            self._parametro(clave, Decimal('0'))
+        self._parametro('precio_diseno', Decimal('0'))
+
+    @staticmethod
+    def _parametro(clave, valor):
+        Parametro.objects.update_or_create(
+            clave=clave,
+            defaults={'valor': Decimal(str(valor))},
+        )
+
+    @staticmethod
+    def _momento(fecha):
+        return timezone.make_aware(
+            datetime(fecha.year, fecha.month, fecha.day, 12, 0),
+            timezone.get_default_timezone(),
+        )
+
+    def test_proyeccion_clasifica_entradas_salidas_y_saldos(self):
+        CierreCaja.objects.create(
+            saldo_sistema=Decimal('1000'),
+            efectivo_real=Decimal('1000'),
+            diferencia=Decimal('0'),
+            transferencia=Decimal('0'),
+        )
+        self._parametro('electricidad_mensual', Decimal('100'))
+        estado_anticipo = Estado.objects.create(nombre='Pendiente a Anticipo')
+        estado_taller = Estado.objects.create(nombre='Listo para Entregar')
+        estado_produccion = Estado.objects.create(nombre='Pendiente a impresión')
+        libro = Book.objects.create(
+            titulo='Libro flujo de caja',
+            paginas=100,
+            precio=Decimal('1000'),
+        )
+        cliente = Cliente.objects.create(nombre='Cliente flujo')
+
+        Pedido.objects.create(
+            cliente=cliente,
+            libro=libro,
+            estado=estado_anticipo,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=8),
+        )
+        Pedido.objects.create(
+            cliente=cliente,
+            libro=libro,
+            estado=estado_taller,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            anticipo_recibido=Decimal('500'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=8),
+        )
+        pedido_produccion = Pedido.objects.create(
+            cliente=cliente,
+            libro=libro,
+            estado=estado_produccion,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            anticipo_recibido=Decimal('1000'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=20),
+        )
+        Pedido.objects.filter(pk=pedido_produccion.pk).update(
+            fecha_pedido=self._momento(self.hoy)
+        )
+
+        proveedor = Proveedor.objects.create(
+            nombre='Imprenta de prueba',
+            tipo='IMPRENTA_PORTADA',
+        )
+        servicio = ServicioExterno.objects.create(
+            pedido=pedido_produccion,
+            proveedor=proveedor,
+            tipo='PORTADA',
+            monto=Decimal('200'),
+            estado='SOLICITADO',
+        )
+        ServicioExterno.objects.filter(pk=servicio.pk).update(
+            fecha_solicitud=self._momento(self.hoy + timedelta(days=14))
+        )
+
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=self.hoy,
+        ):
+            data = proyeccion_flujo_caja_4_semanas()
+
+        semanas = data['semanas']
+        self.assertEqual(len(semanas), 4)
+        self.assertEqual(semanas[0]['desde'], self.hoy.isoformat())
+        self.assertEqual(semanas[3]['hasta'], (self.hoy + timedelta(days=27)).isoformat())
+        self.assertEqual(semanas[0]['materiales_cup'], 0.0)
+        self.assertEqual(semanas[0]['electricidad_cup'], 100.0)
+        self.assertEqual([s['electricidad_cup'] for s in semanas[1:]], [0.0, 0.0, 0.0])
+        self.assertEqual(data['kpis']['electricidad_4_semanas_cup'], 100.0)
+        self.assertEqual(semanas[0]['gastos_fijos_cup'], 100.0)
+        self.assertEqual(semanas[0]['flujo_neto_cup'], -200.0)
+        self.assertEqual(semanas[0]['saldo_acumulado_cup'], 800.0)
+        self.assertEqual(semanas[1]['anticipos_cup'], 500.0)
+        self.assertEqual(semanas[1]['liquidaciones_cup'], 500.0)
+        self.assertEqual(semanas[1]['saldo_acumulado_cup'], 1700.0)
+        self.assertEqual(semanas[2]['proveedores_cup'], 200.0)
+        self.assertEqual(semanas[2]['saldo_acumulado_cup'], 1400.0)
+        self.assertEqual(semanas[3]['saldo_acumulado_cup'], 1300.0)
+        self.assertEqual(data['kpis']['saldo_inicial_cup'], 1000.0)
+        self.assertEqual(data['kpis']['saldo_final_cup'], 1300.0)
+        self.assertEqual(data['kpis']['entradas_4_semanas_cup'], 1000.0)
+        self.assertEqual(data['kpis']['salidas_4_semanas_cup'], 700.0)
+        self.assertFalse(data['kpis']['riesgo_liquidez'])
+
+    def test_marca_riesgo_cuando_saldo_cae_debajo_de_cero(self):
+        CierreCaja.objects.create(
+            saldo_sistema=Decimal('50'),
+            efectivo_real=Decimal('50'),
+            diferencia=Decimal('0'),
+            transferencia=Decimal('0'),
+        )
+
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=self.hoy,
+        ):
+            data = proyeccion_flujo_caja_4_semanas()
+
+        self.assertTrue(data['kpis']['riesgo_liquidez'])
+        self.assertEqual(data['kpis']['semana_riesgo'], 'Semana 1')
+        self.assertEqual(data['kpis']['saldo_minimo_cup'], -350.0)
+        self.assertTrue(data['semanas'][0]['riesgo_liquidez'])
+        self.assertLess(data['semanas'][0]['saldo_acumulado_cup'], 0)
+
+    def test_endpoint_devuelve_cuatro_semanas(self):
+        usuario = get_user_model().objects.create_user(
+            username='admin-flujo',
+            password='clave-segura-123',
+        )
+        cliente_api = APIClient()
+        cliente_api.force_authenticate(usuario)
+
+        respuesta = cliente_api.get('/api/v1/dashboard/flujo-caja-proyectado/')
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTrue(respuesta.data['ok'])
+        self.assertEqual(len(respuesta.data['data']['semanas']), 4)
+
+    def test_nomina_proyectada_incluye_todos_los_empleados_activos_y_bonos(self):
+        gerente = Empleado.objects.create(
+            nombre='Gerente de prueba',
+            cargo='GERENTE',
+            salario_base=Decimal('20000'),
+            activo=True,
+        )
+        Empleado.objects.create(
+            nombre='Operario de prueba',
+            cargo='OPERARIO',
+            salario_base=Decimal('10000'),
+            activo=True,
+        )
+        Empleado.objects.create(
+            nombre='Ayudante inactivo',
+            cargo='AYUDANTE',
+            salario_base=Decimal('999999'),
+            activo=False,
+        )
+        PagoNomina.objects.create(
+            empleado=gerente,
+            tipo='SALARIO',
+            fecha=date(2026, 11, 15),
+            mes_correspondiente='Noviembre 2026',
+            monto_pagado=Decimal('500'),
+            moneda='CUP',
+            notas='Bono de producción',
+        )
+        PagoNomina.objects.create(
+            empleado=gerente,
+            tipo='UTILIDADES',
+            fecha=date(2026, 11, 16),
+            mes_correspondiente='Noviembre 2026',
+            monto_pagado=Decimal('1000'),
+            moneda='CUP',
+            notas='Bono excluido',
+        )
+        PagoNomina.objects.create(
+            empleado=gerente,
+            tipo='SALARIO',
+            fecha=date(2026, 10, 15),
+            mes_correspondiente='Octubre 2026',
+            monto_pagado=Decimal('700'),
+            moneda='CUP',
+            notas='Bono de otro mes',
+        )
+
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=self.hoy,
+        ):
+            data = proyeccion_flujo_caja_4_semanas()
+
+        self.assertEqual(data['meta']['nomina_mensual_cup'], 30500.0)
+        self.assertEqual(data['meta']['nomina_semanal_cup'], 7625.0)
+        self.assertEqual(data['meta']['bonos_adicionales_mensuales_cup'], 500.0)
+        self.assertEqual(
+            data['meta']['origen_nomina'],
+            'salarios_empleados_activos_mas_bonos',
+        )
+        self.assertEqual(data['kpis']['nomina_4_semanas_cup'], 30500.0)
+        self.assertEqual(
+            [semana['nomina_cup'] for semana in data['semanas']],
+            [7625.0, 7625.0, 7625.0, 7625.0],
+        )
+        self.assertEqual(
+            sum(semana['nomina_cup'] for semana in data['semanas']),
+            float(
+                Empleado.objects.filter(activo=True).aggregate(
+                    total=Sum('salario_base')
+                )['total']
+                + Decimal('500')
+            ),
+        )
+
+    def _preparar_materiales_proyeccion(self):
+        valores = {
+            'gasto_operativo_fijo_mensual': Decimal('0'),
+            'paginas_por_hoja': Decimal('4'),
+            'hojas_por_paquete': Decimal('500'),
+            'precio_papel_paquete': Decimal('1000'),
+            'rinde_tinta_paginas': Decimal('1000'),
+            'precio_tinta_litro': Decimal('10000'),
+            'rinde_pegamento_lomos': Decimal('1'),
+            'precio_pegamento': Decimal('5000'),
+            'esquineros_por_libro': Decimal('4'),
+            'esquineros_por_paquete': Decimal('100'),
+            'precio_esquineros_paquete_usd': Decimal('6'),
+            'electricidad_mensual': Decimal('0'),
+            'precio_diseno': Decimal('0'),
+            'precio_portada': Decimal('0'),
+            'precio_encuadernacion': Decimal('0'),
+            'precio_encuadernacion_grueso': Decimal('0'),
+            'precio_cantos_pintados': Decimal('0'),
+        }
+        for clave, valor in valores.items():
+            self._parametro(clave, valor)
+        Material.objects.create(
+            nombre='Hojas',
+            unidad_medida='paquete',
+            stock_actual=Decimal('2'),
+            costo_promedio=Decimal('1000'),
+        )
+        self.tinta = Material.objects.create(
+            nombre='Tinta',
+            unidad_medida='litro',
+            stock_actual=Decimal('1'),
+            costo_promedio=Decimal('10000'),
+        )
+        Material.objects.create(
+            nombre='Pegamento',
+            unidad_medida='pomo',
+            stock_actual=Decimal('2'),
+            costo_promedio=Decimal('5000'),
+        )
+        Material.objects.create(
+            nombre='Esquineros',
+            unidad_medida='unidad',
+            stock_actual=Decimal('10'),
+            costo_promedio=Decimal('60'),
+        )
+
+    def test_materiales_solo_cubren_pedidos_que_se_entregan_en_cuatro_semanas(self):
+        self._preparar_materiales_proyeccion()
+        estado = Estado.objects.create(nombre='Pendiente a impresión')
+        cliente = Cliente.objects.create(nombre='Cliente materiales')
+        libro_corto = Book.objects.create(titulo='Libro corto', paginas=100, precio=Decimal('1000'))
+        libro_largo = Book.objects.create(titulo='Libro largo', paginas=1000, precio=Decimal('1000'))
+
+        pedido_cubierto = Pedido.objects.create(
+            cliente=cliente,
+            libro=libro_corto,
+            estado=estado,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=10),
+        )
+        pedido_con_falta = Pedido.objects.create(
+            cliente=cliente,
+            libro=libro_largo,
+            estado=estado,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=20),
+            lleva_esquineros=True,
+        )
+        Pedido.objects.create(
+            cliente=cliente,
+            libro=libro_largo,
+            estado=estado,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=40),
+        )
+
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=self.hoy,
+        ):
+            data = proyeccion_flujo_caja_4_semanas()
+
+        detalle = data['materiales_detalle']
+        self.assertEqual(data['kpis']['pedidos_materiales_revisados'], 2)
+        self.assertEqual(data['kpis']['pedidos_con_material_faltante'], 1)
+        self.assertEqual(data['kpis']['materiales_4_semanas_cup'], 1000.0)
+        self.assertEqual(detalle['total_faltante_cup'], 1000.0)
+        self.assertEqual(
+            [item['pedido_id'] for item in detalle['pedidos']],
+            [pedido_cubierto.id, pedido_con_falta.id],
+        )
+        self.assertEqual(detalle['pedidos'][0]['material_faltante_cup'], 0.0)
+        self.assertEqual(detalle['pedidos'][1]['material_faltante_cup'], 1000.0)
+        tinta = next(
+            item for item in detalle['pedidos'][1]['materiales']
+            if item['clave'] == 'tinta'
+        )
+        self.assertAlmostEqual(tinta['requerido'], 1.0)
+        self.assertAlmostEqual(tinta['stock_aplicado'], 0.9)
+        self.assertAlmostEqual(tinta['falta'], 0.1)
+        self.assertEqual(tinta['costo_falta_cup'], 1000.0)
+
+        alerta = data['inventario_alerta']
+        self.assertFalse(data['kpis']['materiales_stock_suficiente'])
+        self.assertEqual(data['kpis']['pedidos_en_taller'], 3)
+        self.assertEqual(data['kpis']['pedidos_en_taller_con_falta'], 2)
+        self.assertEqual(data['kpis']['compras_materiales_necesarias_cup'], 16000.0)
+        self.assertTrue(alerta['necesita_comprar'])
+        self.assertEqual(alerta['total_a_comprar_cup'], 16000.0)
+        self.assertEqual(len(alerta['pedidos_afectados']), 2)
+        self.assertEqual(alerta['materiales_faltantes'][0]['clave'], 'tinta')
+        self.assertAlmostEqual(alerta['materiales_faltantes'][0]['cantidad'], 1.1)
+
+    def test_materiales_ya_consumidos_no_se_vuelven_a_comprar(self):
+        self._preparar_materiales_proyeccion()
+        estado = Estado.objects.create(nombre='Pendiente a impresión')
+        cliente = Cliente.objects.create(nombre='Cliente consumo previo')
+        libro = Book.objects.create(titulo='Libro consumo previo', paginas=100, precio=Decimal('1000'))
+        pedido = Pedido.objects.create(
+            cliente=cliente,
+            libro=libro,
+            estado=estado,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+            fecha_entrega_prometida=self.hoy + timedelta(days=7),
+        )
+        MovimientoInventario.objects.create(
+            material=self.tinta,
+            tipo='SALIDA',
+            cantidad=Decimal('0.1'),
+            costo_unitario=Decimal('10000'),
+            pedido=pedido,
+            motivo='Consumo previo de tinta',
+        )
+
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=self.hoy,
+        ):
+            data = proyeccion_flujo_caja_4_semanas()
+
+        detalle = data['materiales_detalle']['pedidos'][0]
+        tinta = next(item for item in detalle['materiales'] if item['clave'] == 'tinta')
+        self.assertEqual(data['kpis']['materiales_4_semanas_cup'], 0.0)
+        self.assertEqual(detalle['material_faltante_cup'], 0.0)
+        self.assertAlmostEqual(tinta['ya_consumido'], 0.1)
+        self.assertEqual(tinta['stock_aplicado'], 0.0)
+        self.assertEqual(tinta['falta'], 0.0)
+        self.assertTrue(data['kpis']['materiales_stock_suficiente'])
+        self.assertEqual(data['kpis']['compras_materiales_necesarias_cup'], 0.0)
+        self.assertFalse(data['inventario_alerta']['necesita_comprar'])
+        self.assertEqual(data['inventario_alerta']['materiales_faltantes'], [])
+
+
+class GenerarRecomendacionesFinancierasTests(TestCase):
+    def _resumen(self, margen=Decimal('45'), ingresos=Decimal('10000')):
+        return {
+            'kpis': {
+                'margen_operativo': float(margen),
+                'ingresos_caja_mes': float(ingresos),
+            }
+        }
+
+    def _proyeccion(self, nomina=Decimal('10000'), saldo_minimo=Decimal('35000')):
+        return {
+            'meta': {
+                'origen_saldo_inicial': 'arqueo',
+                'nomina_mensual_cup': float(nomina),
+            },
+            'kpis': {'saldo_minimo_cup': float(saldo_minimo)},
+        }
+
+    def _utilidad(self, disponible=Decimal('8000')):
+        return {
+            'utilidad_retirable': float(disponible),
+            'efectivo': {'total_cup': 100000.0},
+            'obligaciones': {'total_con_reserva': 60000.0},
+            'utilidad_acumulada': {'total': 20000.0},
+        }
+
+    def test_calculo_base_de_recomendaciones(self):
+        with patch.object(
+            ServicioUtilidadRetirable,
+            'calcular',
+            return_value=self._utilidad(),
+        ):
+            data = generar_recomendaciones_financieras(
+                resumen=self._resumen(),
+                proyeccion=self._proyeccion(),
+            )
+
+        self.assertEqual(data['sueldos']['monto_sugerido'], 1000.0)
+        self.assertIn('10%', data['sueldos']['recomendacion'])
+        self.assertEqual(data['marketing']['monto_sugerido'], 500.0)
+        self.assertIn('5%', data['marketing']['recomendacion'])
+        self.assertEqual(data['utilidades']['monto_sugerido'], 4000.0)
+        self.assertIn('50%', data['utilidades']['recomendacion'])
+        for bloque in data.values():
+            self.assertEqual(bloque['nivel_confianza'], 'alta')
+            self.assertTrue(bloque['justificacion'])
+
+    def test_porcentajes_altos_cuando_hay_mayorholgura(self):
+        with patch.object(
+            ServicioUtilidadRetirable,
+            'calcular',
+            return_value=self._utilidad(Decimal('0')),
+        ):
+            data = generar_recomendaciones_financieras(
+                resumen=self._resumen(Decimal('55'), Decimal('20000')),
+                proyeccion=self._proyeccion(saldo_minimo=Decimal('45000')),
+            )
+
+        self.assertEqual(data['sueldos']['monto_sugerido'], 1500.0)
+        self.assertIn('15%', data['sueldos']['recomendacion'])
+        self.assertEqual(data['marketing']['monto_sugerido'], 2000.0)
+        self.assertIn('10%', data['marketing']['recomendacion'])
+        self.assertEqual(data['utilidades']['monto_sugerido'], 0.0)
+        self.assertIn('No puedes retirar', data['utilidades']['recomendacion'])
+
+    def test_recomendaciones_negativas(self):
+        with patch.object(
+            ServicioUtilidadRetirable,
+            'calcular',
+            return_value=self._utilidad(Decimal('0')),
+        ):
+            data = generar_recomendaciones_financieras(
+                resumen=self._resumen(Decimal('30'), Decimal('5000')),
+                proyeccion=self._proyeccion(saldo_minimo=Decimal('20000')),
+            )
+
+        for bloque in data.values():
+            self.assertEqual(bloque['monto_sugerido'], 0.0)
+            self.assertIn('No', bloque['recomendacion'])
+
+
+class RecomendacionesFinancierasApiTests(TestCase):
+    def test_anonimo_no_puede_ver_recomendaciones(self):
+        response = APIClient().get('/api/v1/dashboard/recomendaciones/')
+        self.assertIn(response.status_code, (401, 403))
+
+    def test_endpoint_devuelve_tres_bloques(self):
+        user = get_user_model().objects.create_user(
+            username='recomendaciones',
+            password='recomendaciones',
+        )
+        client = APIClient()
+        client.force_authenticate(user=user)
+        esperado = {
+            'sueldos': {
+                'recomendacion': 'Puedes aumentar la nómina.',
+                'monto_sugerido': 1000.0,
+                'justificacion': 'Saldo suficiente.',
+                'nivel_confianza': 'alta',
+            },
+            'marketing': {
+                'recomendacion': 'Puedes invertir en marketing.',
+                'monto_sugerido': 500.0,
+                'justificacion': 'Margen suficiente.',
+                'nivel_confianza': 'alta',
+            },
+            'utilidades': {
+                'recomendacion': 'Puedes retirar utilidades.',
+                'monto_sugerido': 4000.0,
+                'justificacion': 'Utilidad disponible.',
+                'nivel_confianza': 'alta',
+            },
+        }
+
+        with patch(
+            'api.v1.views.generar_recomendaciones_financieras',
+            return_value=esperado,
+        ) as generar:
+            response = client.get(
+                '/api/v1/dashboard/recomendaciones/?modo=global'
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['ok'])
+        self.assertEqual(set(response.data['data']), {'sueldos', 'marketing', 'utilidades'})
+        generar.assert_called_once_with(
+            desde=None,
+            hasta=None,
+            incluir_historial=True,
+        )
+
+
+class ResumenParaIATests(TestCase):
+    def _resumen(self):
+        return {
+            'meta': {
+                'desde': '2026-01-01',
+                'hasta': '2026-11-29',
+                'modo': 'anual',
+            },
+            'kpis': {
+                'saldo_caja_cup': 100000.0,
+                'saldo_caja_usd': 80.0,
+                'saldo_caja_usd_equiv_cup': 78000.0,
+                'total_disponible_cup': 178000.0,
+                'efectivo_ultimo_arqueo_cup': 90000.0,
+                'tarjeta_ultimo_arqueo_cup': 40000.0,
+                'fecha_ultimo_arqueo': '2026-11-28',
+                'margen_operativo': 31.5,
+                'ingresos_caja_mes': 404126.01,
+                'deuda_clientes': 1000.0,
+                'dinero_proyectado': 91302.0,
+            },
+            'recomendaciones': {
+                'sueldos': {
+                    'recomendacion': 'Puedes aumentar la nómina.',
+                    'monto_sugerido': 4000.0,
+                    'justificacion': 'Saldo suficiente.',
+                    'nivel_confianza': 'alta',
+                },
+                'marketing': {
+                    'recomendacion': 'No aumentes marketing.',
+                    'monto_sugerido': 0.0,
+                    'justificacion': 'Margen bajo.',
+                    'nivel_confianza': 'alta',
+                },
+                'utilidades': {
+                    'recomendacion': 'Puedes retirar utilidades.',
+                    'monto_sugerido': 45651.0,
+                    'justificacion': 'Utilidad disponible.',
+                    'nivel_confianza': 'alta',
+                },
+            },
+        }
+
+    def _proyeccion(self):
+        return {
+            'meta': {
+                'origen_saldo_inicial': 'arqueo',
+                'fecha_ultimo_arqueo': '2026-11-28',
+                'origen_nomina': 'salarios_empleados_activos_mas_bonos',
+                'nomina_mensual_cup': 40000.0,
+                'nomina_semanal_cup': 10000.0,
+                'bonos_adicionales_mensuales_cup': 0.0,
+                'gasto_fijo_mensual_cup': 23143.0,
+                'origen_gastos_fijos': 'historico_30_dias',
+            },
+            'kpis': {
+                'saldo_inicial_cup': 178002.0,
+                'saldo_minimo_cup': 141280.5,
+                'saldo_final_cup': 169804.0,
+                'entradas_4_semanas_cup': 100000.0,
+                'salidas_4_semanas_cup': 142423.0,
+                'flujo_neto_4_semanas_cup': -8198.0,
+                'riesgo_liquidez': False,
+                'semana_riesgo': None,
+                'electricidad_4_semanas_cup': 1000.0,
+            },
+            'inventario_alerta': {
+                'necesita_comprar': False,
+                'pedidos_en_taller': 49,
+                'pedidos_con_falta': 0,
+                'total_a_comprar_cup': 0.0,
+            },
+        }
+
+    def _utilidad(self):
+        return {
+            'utilidad_retirable': 91302.0,
+            'efectivo': {
+                'saldo_cup': 99602.0,
+                'saldo_usd': 80.0,
+                'tasa_cambio': 980.0,
+                'total_cup': 178002.0,
+            },
+            'obligaciones': {
+                'deuda_proveedores': 57200.0,
+                'salarios_pendientes': 0.0,
+                'gasto_fijo_mensual': 57800.0,
+                'total': 57800.0,
+                'reserva_porcentaje': 50.0,
+                'reserva': 28900.0,
+                'total_con_reserva': 86700.0,
+            },
+            'utilidad_acumulada': {'total': 177408.14},
+        }
+
+    def test_calculo_del_fondo_minimo_y_prompt(self):
+        resumen = self._resumen()
+        data = resumen_para_ia(
+            resumen=resumen,
+            proyeccion=self._proyeccion(),
+            utilidad=self._utilidad(),
+            tasa=Decimal('1000'),
+            advertencia_tasa='',
+        )
+
+        fondo = data['fondo_minimo']
+        self.assertEqual(fondo['fondo_por_nomina_3x_cup'], 120000.0)
+        self.assertEqual(fondo['fondo_operativo_3_meses_cup'], 192429.0)
+        self.assertEqual(fondo['fondo_integral_con_obligaciones_cup'], 279129.0)
+        self.assertEqual(fondo['brecha_operativa_cup'], 14427.0)
+        self.assertEqual(fondo['brecha_integral_cup'], 101127.0)
+        self.assertFalse(fondo['alcanza_fondo_operativo'])
+        self.assertEqual(
+            data['costos_mensuales']['costo_fijo_total_mensual_cup'], 64143.0
+        )
+        self.assertEqual(data['recomendaciones'], resumen['recomendaciones'])
+        self.assertIn('Actua como asesor financiero', data['prompt_para_ia'])
+        self.assertIn('$192,429.00', data['prompt_para_ia'])
+        self.assertIn('$279,129.00', data['prompt_para_ia'])
+        self.assertIn('Fondo operativo minimo', data['prompt_para_ia'])
+
+    def test_exportar_ia_incluye_resumen_primero(self):
+        resumen = self._resumen()
+        with patch(
+            'core.views.tasa_cambio',
+            return_value=(Decimal('1000'), ''),
+        ), patch(
+            'core.views.dashboard_resumen',
+            return_value=resumen,
+        ), patch(
+            'core.views.proyeccion_flujo_caja_4_semanas',
+            return_value=self._proyeccion(),
+        ), patch(
+            'core.views.ServicioUtilidadRetirable.calcular',
+            return_value=self._utilidad(),
+        ), patch(
+            'core.views.secciones_rentabilidad_ia',
+            return_value={},
+        ), patch(
+            'core.views.dashboard_produccion',
+            return_value={},
+        ), patch(
+            'core.views.dashboard_clientes',
+            return_value={},
+        ), patch(
+            'core.views.dashboard_fidelidad',
+            return_value={},
+        ):
+            response = self.client.get('/exportar-ia/')
+
+        self.assertEqual(response.status_code, 200)
+        payload = json.loads(response.content)
+        self.assertEqual(list(payload)[0], 'resumen_para_ia')
+        self.assertEqual(
+            payload['resumen_para_ia']['fondo_minimo']['fondo_operativo_3_meses_cup'],
+            192429.0,
+        )
+        self.assertEqual(payload['dashboard']['resumen'], resumen)

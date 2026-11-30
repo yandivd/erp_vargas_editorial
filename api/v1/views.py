@@ -32,7 +32,11 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from clientes.models import Cliente, Lead, TarjetaFidelidad
-from clientes.services import ServicioFidelidad, ServicioLeads
+from clientes.services import (
+    ServicioFidelidad,
+    ServicioLeads,
+    distribucion_clientes_occidente,
+)
 from core.api import obtener_dashboard_data
 from core.api_utils import payload_paginacion
 from core.busqueda import expresion_busqueda, normalizar_busqueda
@@ -41,14 +45,17 @@ from core.services import (
     CATEGORIA_VUELTO_CLIENTE,
     Q_NO_EGRESO_OPERATIVO,
     Q_NO_INGRESO_OPERATIVO,
+    dashboard_distribucion_utilidades,
     depreciacion_activos_mensual,
+    generar_recomendaciones_financieras,
     movimientos_para_kpi,
     parse_fecha,
     pedidos_estancados_queryset,
+    ServicioUtilidadRetirable,
     total_para_kpi,
 )
 from empleados.models import Empleado, PagoNomina
-from finanzas.models import ActivoFijo, CierreCaja, GastoOperativo, MovimientoCaja
+from finanzas.models import ActivoFijo, CierreCaja, GastoOperativo, MovimientoCaja, RetiroUtilidad
 from finanzas.services import ServicioFinanzas
 from inventario.models import Material, MovimientoInventario
 from pedidos.models import (
@@ -110,6 +117,8 @@ from .serializers import (
     RegistrarCompraDivisaSerializer,
     RegistrarMovimientoCajaSerializer,
     RegistrarVentaDivisaSerializer,
+    RegistrarRetiroUtilidadSerializer,
+    RetiroUtilidadV1Serializer,
     TiendaPedidoSerializer,
 )
 
@@ -343,6 +352,63 @@ def dashboard(request, tab='resumen'):
         )
 
     return Response({'ok': True, 'data': data})
+
+
+@api_view(['GET'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def recomendaciones_financieras(request):
+    data = generar_recomendaciones_financieras(
+        desde=parse_fecha(request.GET.get('desde')),
+        hasta=parse_fecha(request.GET.get('hasta')),
+        incluir_historial=request.GET.get('modo') == 'global',
+    )
+    return Response({'ok': True, 'data': data})
+
+
+@api_view(['GET', 'POST'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def retiros_utilidades(request):
+    if request.method == 'GET':
+        data = dashboard_distribucion_utilidades(
+            request.GET.get('desde', ''),
+            request.GET.get('hasta', ''),
+            incluir_historial=request.GET.get('modo') == 'global',
+        )
+        return Response({'ok': True, 'data': data})
+
+    serializer = RegistrarRetiroUtilidadSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(
+            {
+                'ok': False,
+                'error': _primer_error_serializer(serializer.errors),
+                'details': serializer.errors,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    datos = serializer.validated_data
+    try:
+        retiro = ServicioUtilidadRetirable.registrar(
+            propietario_id=datos['propietario_id'],
+            importe=datos['importe'],
+            moneda=datos['moneda'],
+            metodo=datos['metodo'],
+            observaciones=datos.get('observaciones', ''),
+            tasa_cambio_aplicada=datos.get('tasa'),
+        )
+    except ValueError as error:
+        return Response(
+            {'ok': False, 'error': str(error)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    return Response(
+        {'ok': True, 'data': RetiroUtilidadV1Serializer(retiro).data},
+        status=status.HTTP_201_CREATED,
+    )
 
 
 class CatalogoPagination(PageNumberPagination):
@@ -2371,6 +2437,10 @@ class ClienteViewSetV1(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         cliente = serializer.save()
         return Response({'ok': True, 'data': ClienteListV1Serializer(cliente).data})
+
+    @action(detail=False, methods=['get'], url_path='mapa-distribucion')
+    def mapa_distribucion(self, request):
+        return Response(distribucion_clientes_occidente())
 
     @action(detail=True, methods=['post'], url_path='ajustar-fidelidad')
     def ajustar_fidelidad(self, request, pk=None):
