@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import CatalogoNavbar from "@/components/catalogos/CatalogoNavbar";
 import { fetchCatalogoLibro, type LibroPublico } from "@/lib/catalogos";
+import { WHATSAPP_NUMERO } from "@/lib/contacto";
 import { money } from "@/lib/format";
 import { PROVINCIAS, municipiosDe } from "@/lib/lugares";
 import { costoMensajeriaDe, setTarifasMensajeria } from "@/lib/mensajeria";

@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Heart, Library, Loader2, Search, ShoppingCart, X } from "lucide-react";
+import { Heart, Library, Loader2, MessageCircle, Search, ShoppingCart, X } from "lucide-react";
 import SantaIcon from "@/components/catalogos/SantaIcon";
 import { fetchCatalogoPage, type LibroPublico } from "@/lib/catalogos";
+import { urlWhatsApp } from "@/lib/contacto";
 import { money } from "@/lib/format";
 
 export type SeccionCatalogo = "catalogo" | "favoritos";
@@ -41,6 +42,11 @@ export default function CatalogoNavbar({
   const [buscando, setBuscando] = useState(false);
   const [errorBusqueda, setErrorBusqueda] = useState<string | null>(null);
   const [libroDestino, setLibroDestino] = useState<LibroPublico | null>(null);
+  const solicitudInputRef = useRef<HTMLInputElement>(null);
+  const [solicitudAbierta, setSolicitudAbierta] = useState(false);
+  const [solicitudTitulo, setSolicitudTitulo] = useState("");
+  const [solicitudAutor, setSolicitudAutor] = useState("");
+  const [solicitudError, setSolicitudError] = useState<string | null>(null);
 
   useEffect(
     () => () => {
@@ -57,6 +63,12 @@ export default function CatalogoNavbar({
       modalInputRef.current?.focus();
     }
   }, [modalAbierto]);
+
+  useEffect(() => {
+    if (solicitudAbierta) {
+      solicitudInputRef.current?.focus();
+    }
+  }, [solicitudAbierta]);
 
   useEffect(() => {
     if (!libroDestino) {
@@ -160,6 +172,40 @@ export default function CatalogoNavbar({
     router.push(`/catalogo/${libro.id}`);
   }
 
+  function abrirSolicitud() {
+    cerrarModal();
+    setSolicitudError(null);
+    setSolicitudAbierta(true);
+  }
+
+  function cerrarSolicitud() {
+    setSolicitudAbierta(false);
+    setSolicitudError(null);
+  }
+
+  function manejarSolicitud(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const titulo = solicitudTitulo.trim();
+    if (!titulo) {
+      setSolicitudError("Escribe el título del libro que buscas.");
+      return;
+    }
+    const autor = solicitudAutor.trim();
+    const mensaje = `Hola, Vargas Editorial. Quisiera cotizar el libro "${titulo}"${
+      autor ? ` de ${autor}` : ""
+    }. ¿Me pueden informar el precio y la disponibilidad?`;
+    window.open(urlWhatsApp(mensaje), "_blank", "noopener,noreferrer");
+    cerrarSolicitud();
+  }
+
+  function solicitarDesdeBusqueda() {
+    setSolicitudTitulo(texto.trim());
+    setSolicitudAutor("");
+    setSolicitudError(null);
+    cerrarModal();
+    setSolicitudAbierta(true);
+  }
+
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-amber-300/20 bg-slate-950/90 backdrop-blur-md">
@@ -177,36 +223,47 @@ export default function CatalogoNavbar({
             </div>
           </Link>
 
-          <form
-            onSubmit={manejarBusqueda}
-            role="search"
-            className={`order-3 flex w-full items-center gap-2 sm:order-none sm:w-auto sm:flex-1 sm:max-w-md ${modalAbierto ? "invisible pointer-events-none" : ""}`}
+          <div
+            className={`order-3 flex w-full flex-col gap-1 sm:order-none sm:w-auto sm:flex-1 sm:max-w-md ${modalAbierto ? "invisible pointer-events-none" : ""}`}
           >
-            <div className="relative w-full">
-              <Search
-                className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                ref={inputRef}
-                value={texto}
-                onChange={(event) => manejarCambio(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") cerrarModal(true);
-                }}
-                placeholder="Buscar por título o autor"
-                aria-label="Buscar por título o autor"
-                className="w-full rounded-lg border border-white/10 bg-slate-900/80 py-2 pl-10 pr-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-amber-300/70 focus:ring-2 focus:ring-amber-300/20"
-              />
-            </div>
-            <button
-              type="submit"
-              className="shrink-0 rounded-lg border border-amber-300/40 bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-500"
+            <form
+              onSubmit={manejarBusqueda}
+              role="search"
+              className="flex w-full items-center gap-2"
             >
-              Buscar
+              <div className="relative w-full">
+                <Search
+                  className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  ref={inputRef}
+                  value={texto}
+                  onChange={(event) => manejarCambio(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") cerrarModal(true);
+                  }}
+                  placeholder="Buscar por título o autor"
+                  aria-label="Buscar por título o autor"
+                  className="w-full rounded-lg border border-white/10 bg-slate-900/80 py-2 pl-10 pr-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-amber-300/70 focus:ring-2 focus:ring-amber-300/20"
+                />
+              </div>
+              <button
+                type="submit"
+                className="shrink-0 rounded-lg border border-amber-300/40 bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-500"
+              >
+                Buscar
+              </button>
+            </form>
+            <button
+              type="button"
+              onClick={abrirSolicitud}
+              className="self-start rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-[11px] font-semibold text-amber-200 transition hover:border-amber-300/60 hover:bg-amber-300/20 hover:text-amber-100"
+            >
+              ¿No encuentras tu libro? Clic aquí para solicitarlo
             </button>
-          </form>
+          </div>
 
           <nav
             id="catalogo-secciones"
@@ -323,7 +380,17 @@ export default function CatalogoNavbar({
                 {errorBusqueda}
               </p>
             ) : resultados.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-400">No encontramos libros con ese título o autor.</p>
+              <div className="py-8 text-center text-sm text-slate-400">
+                <p>No encontramos libros con ese título o autor.</p>
+                <button
+                  type="button"
+                  onClick={solicitarDesdeBusqueda}
+                  className="mt-3 inline-flex items-center gap-2 rounded-full border border-amber-300/40 bg-amber-300/10 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-300/20 hover:text-amber-100"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  Solicitar “{texto.trim() || "este libro"}”
+                </button>
+              </div>
             ) : (
               <ul className="space-y-2">
                 {resultados.map((libro) => (
@@ -358,6 +425,106 @@ export default function CatalogoNavbar({
               </ul>
             )}
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {solicitudAbierta ? (
+        <div
+          className="fixed inset-0 z-[80] flex items-start justify-center bg-slate-950/75 p-4 pt-16 backdrop-blur-sm md:pt-24"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) cerrarSolicitud();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") cerrarSolicitud();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="solicitud-libro-titulo"
+            className="w-full max-w-md rounded-2xl border border-amber-300/30 bg-slate-900 p-5 shadow-2xl"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="solicitud-libro-titulo"
+                  className="flex items-center gap-2 text-lg font-extrabold text-amber-100"
+                >
+                  <MessageCircle className="h-5 w-5" aria-hidden="true" />
+                  Solicitar un libro
+                </h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Dinos qué libro buscas y te cotizamos por WhatsApp.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={cerrarSolicitud}
+                aria-label="Cerrar solicitud"
+                className="rounded-lg border border-white/10 bg-white/5 p-2 text-slate-200 transition hover:bg-white/15"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={manejarSolicitud} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="solicitud-titulo"
+                  className="mb-1.5 block text-sm font-semibold text-slate-100"
+                >
+                  Título *
+                </label>
+                <input
+                  id="solicitud-titulo"
+                  ref={solicitudInputRef}
+                  type="text"
+                  value={solicitudTitulo}
+                  onChange={(event) => setSolicitudTitulo(event.target.value)}
+                  className="w-full rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-amber-300/70 focus:ring-2 focus:ring-amber-300/20"
+                  placeholder="Título del libro que buscas"
+                  required
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="solicitud-autor"
+                  className="mb-1.5 block text-sm font-semibold text-slate-100"
+                >
+                  Autor
+                </label>
+                <input
+                  id="solicitud-autor"
+                  type="text"
+                  value={solicitudAutor}
+                  onChange={(event) => setSolicitudAutor(event.target.value)}
+                  className="w-full rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-amber-300/70 focus:ring-2 focus:ring-amber-300/20"
+                  placeholder="Autor del libro (opcional)"
+                />
+              </div>
+
+              {solicitudError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-red-400/30 bg-red-950/40 px-3 py-2 text-sm text-red-200"
+                >
+                  {solicitudError}
+                </p>
+              ) : null}
+
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-amber-300/40 bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                Costear
+              </button>
+              <p className="text-center text-xs text-slate-500">
+                Se abrirá WhatsApp con tu solicitud lista para enviar.
+              </p>
+            </form>
           </div>
         </div>
       ) : null}
