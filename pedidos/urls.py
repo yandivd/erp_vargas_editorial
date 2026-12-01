@@ -27,6 +27,16 @@ urlpatterns = [
     path('<int:pk>/agregar-esquineros/', views.agregar_esquineros, name='agregar_esquineros'),
     path('<int:pk>/', views.detalle, name='detalle'),
     path('<int:pk>/cambiar-estado/', views.cambiar_estado, name='cambiar_estado'),
+    path(
+        '<int:pk>/activar-estado-paralelo/',
+        views.activar_estado_paralelo,
+        name='activar_estado_paralelo',
+    ),
+    path(
+        '<int:pk>/cerrar-estado-paralelo/',
+        views.cerrar_estado_paralelo,
+        name='cerrar_estado_paralelo',
+    ),
     path('<int:pk>/confirmar/', views.confirmar_pedido, name='confirmar'),
     path('<int:pk>/anticipo/', views.registrar_anticipo, name='registrar_anticipo'),
     path('<int:pedido_id>/cobrar-saldo/', views.cobrar_saldo_anticipado, name='cobrar_saldo_anticipado'),

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   Loader2,
+  MapPin,
   MessageCircle,
   ShieldCheck,
   ShoppingCart,
@@ -18,6 +19,8 @@ import { costoMensajeriaDe, setTarifasMensajeria } from "@/lib/mensajeria";
 import { apiFetch } from "@/lib/api";
 import { escribirCarrito, precioItemCup, precioItemUsd, useCarrito, useFavoritos } from "@/lib/tienda";
 
+const WHATSAPP_NUMERO = "5354545068";
+const DIRECCION_LOCAL = "Calle 55 e/ 40 y 42 No 4008 Artemisa, Artemisa";
 const DATOS_CLIENTE_KEY = "datos_cliente_vargas";
 const CAMPOS_CLIENTE = [
   "nombre",
@@ -34,9 +37,12 @@ type Formulario = {
   municipio: string;
   direccion: string;
   notas: string;
+  recogerEnLocal: boolean;
 };
 
-type DatosCliente = Pick<Formulario, (typeof CAMPOS_CLIENTE)[number]>;
+type DatosCliente = Pick<Formulario, (typeof CAMPOS_CLIENTE)[number]> & {
+  recogerEnLocal: boolean;
+};
 
 const FORMULARIO_INICIAL: Formulario = {
   nombre: "",
@@ -45,6 +51,7 @@ const FORMULARIO_INICIAL: Formulario = {
   municipio: "",
   direccion: "",
   notas: "",
+  recogerEnLocal: false,
 };
 
 function leerDatosCliente(): Partial<DatosCliente> {
@@ -56,13 +63,16 @@ function leerDatosCliente(): Partial<DatosCliente> {
 
     const datos = JSON.parse(guardados) as Partial<
       Record<(typeof CAMPOS_CLIENTE)[number], unknown>
-    >;
+    > & { recogerEnLocal?: unknown };
     const resultado: Partial<DatosCliente> = {};
     CAMPOS_CLIENTE.forEach((campo) => {
       if (typeof datos[campo] === "string") {
         resultado[campo] = datos[campo] as string;
       }
     });
+    if (typeof datos.recogerEnLocal === "boolean") {
+      resultado.recogerEnLocal = datos.recogerEnLocal;
+    }
     return resultado;
   } catch {
     return {};
@@ -76,6 +86,7 @@ function guardarDatosCliente(formulario: Formulario) {
     provincia: formulario.provincia,
     municipio: formulario.municipio,
     direccion: formulario.direccion.trim(),
+    recogerEnLocal: formulario.recogerEnLocal,
   };
 
   try {
@@ -188,7 +199,10 @@ export default function CheckoutPage() {
     [formulario.municipio, formulario.provincia, tarifasVersion],
   );
 
-  const totalAPagar = total + costoMensajeria;
+  const costoMensajeriaFinal = formulario.recogerEnLocal
+    ? 0
+    : costoMensajeria;
+  const totalAPagar = total + costoMensajeriaFinal;
 
   const faltanLibros = useMemo(
     () => items.some((item) => !libros[item.libroId]),
@@ -251,14 +265,23 @@ export default function CheckoutPage() {
       `Subtotal de libros: ${money(total, "CUP")}`,
       `Anticipo (50% libros): ${money(anticipo, "CUP")}`,
       `Saldo en entrega (50% libros): ${money(saldoLibros, "CUP")}`,
-      `Mensajería: ${money(costoMensajeria, "CUP")}`,
+      formulario.recogerEnLocal
+        ? "Mensajería: No aplica (recoge en el local)"
+        : `Mensajería: ${money(costoMensajeria, "CUP")}`,
       `Total a pagar: ${money(totalAPagar, "CUP")}`,
       "",
       `Nombre: ${formulario.nombre.trim()}`,
       `Teléfono: ${formulario.telefono.trim()}`,
-      `Provincia: ${formulario.provincia}`,
-      `Municipio: ${formulario.municipio}`,
-      `Dirección: ${formulario.direccion.trim()}`,
+      ...(formulario.recogerEnLocal
+        ? [
+            "Entrega: Recoger en el local",
+            `Dirección del local: ${DIRECCION_LOCAL}`,
+          ]
+        : [
+            `Provincia: ${formulario.provincia}`,
+            `Municipio: ${formulario.municipio}`,
+            `Dirección: ${formulario.direccion.trim()}`,
+          ]),
       formulario.notas.trim()
         ? `Notas: ${formulario.notas.trim()}`
         : null,
@@ -294,12 +317,16 @@ export default function CheckoutPage() {
       return;
     }
 
+    const faltanDatosEntrega =
+      !formulario.recogerEnLocal &&
+      (!formulario.provincia ||
+        !formulario.municipio ||
+        !formulario.direccion.trim());
+
     if (
       !formulario.nombre.trim() ||
       !formulario.telefono.trim() ||
-      !formulario.provincia ||
-      !formulario.municipio ||
-      !formulario.direccion.trim()
+      faltanDatosEntrega
     ) {
       setFormError("Completa todos los campos obligatorios.");
       return;
@@ -459,9 +486,11 @@ export default function CheckoutPage() {
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted">Costo de mensajería</span>
                 <span className="font-semibold text-ink">
-                  {formulario.municipio
-                    ? money(costoMensajeria, "CUP")
-                    : "Selecciona un municipio"}
+                  {formulario.recogerEnLocal
+                    ? "Recoger en el local"
+                    : formulario.municipio
+                      ? money(costoMensajeria, "CUP")
+                      : "Selecciona un municipio"}
                 </span>
               </div>
               <div className="flex items-center justify-between border-t border-line pt-3">
@@ -483,7 +512,13 @@ export default function CheckoutPage() {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted">Mensajería</span>
-                  <span className="font-semibold text-ink">{formulario.municipio ? money(costoMensajeria, "CUP") : "Selecciona un municipio"}</span>
+                  <span className="font-semibold text-ink">
+                    {formulario.recogerEnLocal
+                      ? "Recoger en el local"
+                      : formulario.municipio
+                        ? money(costoMensajeria, "CUP")
+                        : "Selecciona un municipio"}
+                  </span>
                 </div>
               </div>
             </div>
@@ -554,81 +589,122 @@ export default function CheckoutPage() {
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="provincia"
-                    className="mb-1 block text-sm font-semibold text-ink"
-                  >
-                    Provincia *
-                  </label>
-                  <select
-                    id="provincia"
-                    value={formulario.provincia}
-                    onChange={(event) =>
-                      handleProvinciaChange(event.target.value)
-                    }
-                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
-                    required
-                  >
-                    <option value="">Selecciona una provincia</option>
-                    {PROVINCIAS.map((provincia) => (
-                      <option key={provincia} value={provincia}>
-                        {provincia}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {!formulario.recogerEnLocal ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="provincia"
+                        className="mb-1 block text-sm font-semibold text-ink"
+                      >
+                        Provincia *
+                      </label>
+                      <select
+                        id="provincia"
+                        value={formulario.provincia}
+                        onChange={(event) =>
+                          handleProvinciaChange(event.target.value)
+                        }
+                        className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
+                        required
+                      >
+                        <option value="">Selecciona una provincia</option>
+                        {PROVINCIAS.map((provincia) => (
+                          <option key={provincia} value={provincia}>
+                            {provincia}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                <div>
-                  <label
-                    htmlFor="municipio"
-                    className="mb-1 block text-sm font-semibold text-ink"
-                  >
-                    Municipio *
-                  </label>
-                  <select
-                    id="municipio"
-                    value={formulario.municipio}
-                    onChange={(event) =>
-                      actualizarCampo("municipio", event.target.value)
-                    }
-                    disabled={municipios.length === 0}
-                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                    required
-                  >
-                    <option value="">
-                      {municipios.length === 0
-                        ? "Selecciona una provincia primero"
-                        : "Selecciona un municipio"}
-                    </option>
-                    {municipios.map((municipio) => (
-                      <option key={municipio} value={municipio}>
-                        {municipio}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                    <div>
+                      <label
+                        htmlFor="municipio"
+                        className="mb-1 block text-sm font-semibold text-ink"
+                      >
+                        Municipio *
+                      </label>
+                      <select
+                        id="municipio"
+                        value={formulario.municipio}
+                        onChange={(event) =>
+                          actualizarCampo("municipio", event.target.value)
+                        }
+                        disabled={municipios.length === 0}
+                        className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                        required
+                      >
+                        <option value="">
+                          {municipios.length === 0
+                            ? "Selecciona una provincia primero"
+                            : "Selecciona un municipio"}
+                        </option>
+                        {municipios.map((municipio) => (
+                          <option key={municipio} value={municipio}>
+                            {municipio}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
-              <div>
+                  <div>
+                    <label
+                      htmlFor="direccion"
+                      className="mb-1 block text-sm font-semibold text-ink"
+                    >
+                      Dirección *
+                    </label>
+                    <textarea
+                      id="direccion"
+                      value={formulario.direccion}
+                      onChange={(event) =>
+                        actualizarCampo("direccion", event.target.value)
+                      }
+                      rows={2}
+                      autoComplete="street-address"
+                      className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
+                      required
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              <div className="rounded-xl border border-line bg-slate-50 p-4">
                 <label
-                  htmlFor="direccion"
-                  className="mb-1 block text-sm font-semibold text-ink"
+                  htmlFor="recogerEnLocal"
+                  className="flex cursor-pointer items-start gap-3"
                 >
-                  Dirección *
+                  <input
+                    id="recogerEnLocal"
+                    type="checkbox"
+                    checked={formulario.recogerEnLocal}
+                    onChange={(event) => {
+                      actualizarCampo(
+                        "recogerEnLocal",
+                        event.target.checked,
+                      );
+                      setFormError(null);
+                    }}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-brand"
+                  />
+                  <span>
+                    <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                      <MapPin
+                        className="h-4 w-4 text-brand"
+                        aria-hidden="true"
+                      />
+                      Recoger en el local
+                    </span>
+                    <span className="mt-1 flex items-start gap-1.5 text-xs text-muted">
+                      <MapPin
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand"
+                        aria-hidden="true"
+                      />
+                      {DIRECCION_LOCAL}
+                    </span>
+                  </span>
                 </label>
-                <textarea
-                  id="direccion"
-                  value={formulario.direccion}
-                  onChange={(event) =>
-                    actualizarCampo("direccion", event.target.value)
-                  }
-                  rows={2}
-                  autoComplete="street-address"
-                  className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
-                  required
-                />
               </div>
 
               <div>
@@ -676,7 +752,11 @@ export default function CheckoutPage() {
               </button>
 
               <p className="text-center text-xs text-muted">
-                El anticipo puede pagarse en efectivo o transferencia; el saldo restante se entrega en efectivo a la mensajería al recibir el pedido.
+                El anticipo puede pagarse en efectivo o transferencia; el saldo
+                restante se entrega en efectivo{" "}
+                {formulario.recogerEnLocal
+                  ? "al recoger el pedido en el local."
+                  : "a la mensajería al recibir el pedido."}
               </p>
             </form>
           </section>

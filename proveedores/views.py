@@ -87,12 +87,20 @@ def recibir_lote(request):
     """Marca varios servicios como RECIBIDOS a la vez."""
     ids = request.POST.getlist('servicios_ids')
     if ids:
+        recibidos = 0
         with transaction.atomic():
-            ServicioExterno.objects.filter(id__in=ids, estado='SOLICITADO').update(
-                estado='RECIBIDO',
-                fecha_recepcion=timezone.now()
+            servicios = ServicioExterno.objects.filter(
+                id__in=ids,
+                estado='SOLICITADO',
             )
-        messages.success(request, f'Se marcaron {len(ids)} servicios como recibidos.')
+            for servicio in servicios:
+                servicio.estado = 'RECIBIDO'
+                servicio.fecha_recepcion = timezone.now()
+                servicio.save(
+                    update_fields=['estado', 'fecha_recepcion']
+                )
+                recibidos += 1
+        messages.success(request, f'Se marcaron {recibidos} servicios como recibidos.')
     else:
         messages.warning(request, 'No seleccionaste ningún servicio.')
     return redirect('proveedores:cuentas_por_pagar')

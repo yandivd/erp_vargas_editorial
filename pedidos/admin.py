@@ -1,7 +1,15 @@
 from django.contrib import admin
 from django.utils import timezone
 from .models import (
-    CodigoDescuento, Entrega, Pedido, HistorialEstado, ServicioExterno, Book, Estado, LoteServicio
+    CodigoDescuento,
+    Entrega,
+    Pedido,
+    PedidoEstadoParalelo,
+    HistorialEstado,
+    ServicioExterno,
+    Book,
+    Estado,
+    LoteServicio,
 )
 from .services import ServicioPedido
 from clientes.services import ServicioFidelidad
@@ -24,6 +32,7 @@ class BookAdmin(admin.ModelAdmin):
 class EstadoAdmin(admin.ModelAdmin):
     list_display = ('colored_name', 'orden', 'es_final', 'activo')
     list_editable = ('orden', 'es_final', 'activo')
+    search_fields = ('nombre',)
     ordering = ('orden',)
 
     def colored_name(self, obj):
@@ -40,6 +49,22 @@ class HistorialEstadoInline(admin.TabularInline):
     readonly_fields = ('fecha',)
 
 
+class PedidoEstadoParaleloInline(admin.TabularInline):
+    model = PedidoEstadoParalelo
+    extra = 0
+    fields = (
+        'estado',
+        'activo',
+        'fecha_inicio',
+        'fecha_fin',
+        'usuario_inicio',
+        'usuario_fin',
+        'notas',
+    )
+    readonly_fields = ('fecha_inicio', 'fecha_fin')
+    autocomplete_fields = ('estado',)
+
+
 @admin.register(Pedido)
 class PedidoAdmin(admin.ModelAdmin):
     list_display = (
@@ -50,7 +75,7 @@ class PedidoAdmin(admin.ModelAdmin):
     list_filter = ('estado', 'lleva_cantos_tintados', 'lleva_esquineros')
     search_fields = ('referencia_externa', 'libro__titulo', 'libro__autor', 'cliente__nombre')
     readonly_fields = ('fecha_pedido', 'saldo_pendiente')
-    inlines = [HistorialEstadoInline]
+    inlines = [HistorialEstadoInline, PedidoEstadoParaleloInline]
     autocomplete_fields = ['libro', 'codigo_descuento']
 
     fieldsets = (

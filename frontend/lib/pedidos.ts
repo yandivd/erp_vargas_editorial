@@ -6,7 +6,28 @@ export type EstadoPedido = {
   es_final: boolean;
   activo: boolean;
   es_taller: boolean;
+  permite_paralelo: boolean;
 };
+
+export type EstadoParaleloPedido = {
+  id: number;
+  estado_id: number;
+  nombre: string;
+  color: string;
+  activo: boolean;
+  fecha_inicio: string;
+  fecha_fin: string | null;
+  usuario_inicio: string;
+  usuario_fin: string;
+  notas: string;
+};
+
+export const ESTADOS_PARALELOS_PRODUCCION = [
+  "Pendiente a Portada",
+  "Pendiente a Carátula",
+  "Pendiente a Cantos Pintados",
+  "Pendiente a Encuadernado",
+] as const;
 
 export type PedidoListItem = {
   id: number;
@@ -27,6 +48,7 @@ export type PedidoListItem = {
   estado_nombre: string;
   estado_color: string;
   estado_es_final: boolean;
+  estados_paralelos: EstadoParaleloPedido[];
   precio_usd?: string | number;
   tasa_cambio_pedido?: string | number | null;
   precio_venta: string;

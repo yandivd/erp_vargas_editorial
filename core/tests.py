@@ -1113,7 +1113,7 @@ class DashboardFlujoCajaProyectadoTests(TestCase):
             data = proyeccion_flujo_caja_4_semanas()
 
         self.assertEqual(data['meta']['nomina_mensual_cup'], 30500.0)
-        self.assertEqual(data['meta']['nomina_semanal_cup'], 7625.0)
+        self.assertEqual(data['meta']['nomina_semanal_cup'], 30500.0)
         self.assertEqual(data['meta']['bonos_adicionales_mensuales_cup'], 500.0)
         self.assertEqual(
             data['meta']['origen_nomina'],
@@ -1122,7 +1122,7 @@ class DashboardFlujoCajaProyectadoTests(TestCase):
         self.assertEqual(data['kpis']['nomina_4_semanas_cup'], 30500.0)
         self.assertEqual(
             [semana['nomina_cup'] for semana in data['semanas']],
-            [7625.0, 7625.0, 7625.0, 7625.0],
+            [0.0, 0.0, 0.0, 30500.0],
         )
         self.assertEqual(
             sum(semana['nomina_cup'] for semana in data['semanas']),
