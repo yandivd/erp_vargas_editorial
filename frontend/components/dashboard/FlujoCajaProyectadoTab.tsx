@@ -310,7 +310,7 @@ export default function FlujoCajaProyectadoTab({
         <KpiCard
           label="Sueldos y salarios"
           value={money(kpis?.nomina_4_semanas_cup ?? 0)}
-          sub="Nómina mensual de todos los empleados activos, dividida entre 4"
+          sub="Nómina mensual proyectada en el día 23"
           tone="pink"
           valueClassName="text-pink-600"
         />
@@ -330,7 +330,7 @@ export default function FlujoCajaProyectadoTab({
             Gastos fijos: {money(meta?.gasto_fijo_semanal_cup ?? 0)} semanales · origen: {meta?.origen_gastos_fijos ?? "—"}
           </li>
           <li className="rounded-lg border border-line bg-app px-3 py-2">
-            Nómina: {money(meta?.nomina_mensual_cup ?? 0)} mensuales · {money(meta?.nomina_semanal_cup ?? 0)} semanales · origen: {meta?.origen_nomina ?? "—"}
+            Nómina: {money(meta?.nomina_mensual_cup ?? 0)} mensuales · pago proyectado el día 23 · origen: {meta?.origen_nomina ?? "—"}
           </li>
         </ul>
       </SectionCard>
