@@ -4398,23 +4398,40 @@ def proyeccion_flujo_caja_4_semanas(desde=None, hasta=None, incluir_historial=Fa
     if nomina_mensual <= 0:
         nomina_mensual = _decimal(Parametro.get('sueldo_dueno', Decimal('0')))
         origen_nomina = 'sueldo_dueno'
-    nomina_semanal = nomina_mensual / Decimal('4')
+    dia_salario = 23
+    fecha_salario = date(hoy.year, hoy.month, dia_salario)
+    if fecha_salario < inicio:
+        if hoy.month == 12:
+            fecha_salario = date(hoy.year + 1, 1, dia_salario)
+        else:
+            fecha_salario = date(hoy.year, hoy.month + 1, dia_salario)
+    indice_nomina = _indice_semana(fecha_salario)
+    nomina_semanal = (
+        nomina_mensual
+        if indice_nomina is not None and 0 <= indice_nomina < len(semanas)
+        else Decimal('0')
+    )
 
     saldo = saldo_inicial
     filas = []
     for semana in semanas:
         entradas = semana['anticipos'] + semana['liquidaciones']
+        nomina_semana = (
+            nomina_semanal
+            if semana['numero'] - 1 == indice_nomina
+            else Decimal('0')
+        )
         salidas = (
             semana['materiales']
             + semana['electricidad']
             + semana['proveedores']
             + gasto_semanal
-            + nomina_semanal
+            + nomina_semana
         )
         flujo_neto = entradas - salidas
         saldo += flujo_neto
         semana['gastos_fijos'] = gasto_semanal
-        semana['nomina'] = nomina_semanal
+        semana['nomina'] = nomina_semana
         semana['entradas'] = entradas
         semana['salidas'] = salidas
         semana['flujo_neto'] = flujo_neto
@@ -4497,7 +4514,9 @@ def proyeccion_flujo_caja_4_semanas(desde=None, hasta=None, incluir_historial=Fa
                 sum((s['proveedores'] for s in semanas), Decimal('0'))
             ),
             'gastos_fijos_4_semanas_cup': _float(gasto_semanal * Decimal('4')),
-            'nomina_4_semanas_cup': _float(nomina_semanal * Decimal('4')),
+            'nomina_4_semanas_cup': _float(
+                sum((semana['nomina'] for semana in semanas), Decimal('0'))
+            ),
             'riesgo_liquidez': primera_riesgo is not None,
             'semana_riesgo': primera_riesgo,
         },

@@ -466,6 +466,7 @@ class ServicioExterno(models.Model):
         if (
             self.estado in ('RECIBIDO', 'PAGADO')
             and anterior != self.estado
+            and self.tipo != 'CANTOS_PINTADOS'
         ):
             from .services import ServicioPedido
 
