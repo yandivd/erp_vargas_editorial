@@ -11,13 +11,13 @@ import {
 } from "lucide-react";
 import CatalogoNavbar from "@/components/catalogos/CatalogoNavbar";
 import { fetchCatalogoLibro, type LibroPublico } from "@/lib/catalogos";
+import { WHATSAPP_NUMERO } from "@/lib/contacto";
 import { money } from "@/lib/format";
 import { PROVINCIAS, municipiosDe } from "@/lib/lugares";
 import { costoMensajeriaDe, setTarifasMensajeria } from "@/lib/mensajeria";
 import { apiFetch } from "@/lib/api";
 import { escribirCarrito, precioItemCup, precioItemUsd, useCarrito, useFavoritos } from "@/lib/tienda";
 
-const WHATSAPP_NUMERO = "5354545068";
 const DATOS_CLIENTE_KEY = "datos_cliente_vargas";
 const CAMPOS_CLIENTE = [
   "nombre",

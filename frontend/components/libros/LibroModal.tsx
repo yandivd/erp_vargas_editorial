@@ -446,6 +446,7 @@ export default function LibroModal({ libro }: LibroModalProps) {
                     {precioManual
                       ? "Precio guardado. Usa el recomendado para reemplazarlo."
                       : "Se completa con el precio recomendado al escribir las páginas."}
+                    {" "}Usa 0 si el libro es gratuito o de cortesía.
                   </p>
                 </div>
               </div>
