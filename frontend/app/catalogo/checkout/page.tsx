@@ -19,7 +19,6 @@ import { costoMensajeriaDe, setTarifasMensajeria } from "@/lib/mensajeria";
 import { apiFetch } from "@/lib/api";
 import { escribirCarrito, precioItemCup, precioItemUsd, useCarrito, useFavoritos } from "@/lib/tienda";
 
-const WHATSAPP_NUMERO = "5354545068";
 const DIRECCION_LOCAL = "Calle 55 e/ 40 y 42 No 4008 Artemisa, Artemisa";
 const DATOS_CLIENTE_KEY = "datos_cliente_vargas";
 const CAMPOS_CLIENTE = [
