@@ -14,6 +14,7 @@ from .models import (
     HistorialMedidaLomo,
     LoteServicio,
     Pedido,
+    PedidoEstadoParalelo,
     ServicioExterno,
     Estado,
 )
@@ -40,6 +41,26 @@ INCREMENTO_ESQUINEROS = {
     'bajo': Decimal('300'),
     'medio': Decimal('500'),
     'alto': Decimal('800'),
+}
+
+ESTADOS_PARALELOS_PRODUCCION = (
+    'Pendiente a Portada',
+    'Pendiente a Carátula',
+    'Pendiente a Cantos Pintados',
+    'Pendiente a Encuadernado',
+)
+
+SERVICIO_POR_ESTADO_PARALELO = {
+    'Pendiente a Portada': 'PORTADA',
+    'Pendiente a Carátula': 'PORTADA',
+    'Pendiente a Cantos Pintados': 'CANTOS_PINTADOS',
+    'Pendiente a Encuadernado': 'ENCUADERNADO',
+}
+
+ESTADOS_PARALELOS_POR_SERVICIO = {
+    'PORTADA': ('Pendiente a Portada', 'Pendiente a Carátula'),
+    'CANTOS_PINTADOS': ('Pendiente a Cantos Pintados',),
+    'ENCUADERNADO': ('Pendiente a Encuadernado',),
 }
 
 # ============================================================
@@ -392,6 +413,123 @@ class ServicioPedido:
     @staticmethod
     def _estado(nombre):
         return Estado.objects.get(nombre=nombre)
+
+    @staticmethod
+    def activar_estado_paralelo(
+        pedido,
+        nombre_estado,
+        usuario='',
+        notas='',
+    ):
+        nombre = (nombre_estado or '').strip()
+        if nombre not in ESTADOS_PARALELOS_PRODUCCION:
+            raise ValueError(
+                'El estado indicado no se puede usar como estado paralelo.'
+            )
+
+        estado = Estado.objects.get(nombre=nombre)
+        if not estado.activo or estado.es_final:
+            raise ValueError('El estado paralelo no está activo.')
+
+        if pedido.estado_id == estado.id:
+            raise ValueError(
+                'El estado ya es el estado principal del pedido.'
+            )
+
+        registro, creado = PedidoEstadoParalelo.objects.get_or_create(
+            pedido=pedido,
+            estado=estado,
+            activo=True,
+            defaults={
+                'usuario_inicio': usuario or '',
+                'notas': notas or '',
+            },
+        )
+
+        if creado:
+            ServicioPedido._crear_servicio_para_estado_paralelo(
+                pedido,
+                nombre,
+            )
+
+        return registro
+
+    @staticmethod
+    def cerrar_estado_paralelo(
+        pedido,
+        nombre_estado,
+        usuario='',
+        notas='',
+    ):
+        nombre = (nombre_estado or '').strip()
+        registro = (
+            PedidoEstadoParalelo.objects.filter(
+                pedido=pedido,
+                estado__nombre=nombre,
+                activo=True,
+            )
+            .select_related('estado')
+            .first()
+        )
+
+        if registro is None:
+            return None
+
+        registro.activo = False
+        registro.fecha_fin = timezone.now()
+        registro.usuario_fin = usuario or ''
+        if notas:
+            registro.notas = (
+                f'{registro.notas}\n{notas}'.strip()
+                if registro.notas
+                else notas
+            )
+        registro.save(
+            update_fields=[
+                'activo',
+                'fecha_fin',
+                'usuario_fin',
+                'notas',
+            ]
+        )
+        return registro
+
+    @staticmethod
+    def cerrar_estados_paralelos_por_servicio(servicio, usuario='Sistema'):
+        nombres = ESTADOS_PARALELOS_POR_SERVICIO.get(servicio.tipo, ())
+        if not nombres:
+            return 0
+
+        registros = list(
+            PedidoEstadoParalelo.objects.filter(
+                pedido=servicio.pedido,
+                estado__nombre__in=nombres,
+                activo=True,
+            ).select_related('estado')
+        )
+
+        for registro in registros:
+            ServicioPedido.cerrar_estado_paralelo(
+                servicio.pedido,
+                registro.estado.nombre,
+                usuario=usuario,
+                notas=(
+                    f'Cerrado automáticamente al recibir el servicio '
+                    f'{servicio.get_tipo_display()}.'
+                ),
+            )
+
+        return len(registros)
+
+    @staticmethod
+    def _crear_servicio_para_estado_paralelo(pedido, nombre_estado):
+        tipo = SERVICIO_POR_ESTADO_PARALELO.get(nombre_estado)
+        if tipo == 'PORTADA':
+            ServicioPedido.crear_servicio_portada(pedido)
+        elif tipo == 'CANTOS_PINTADOS':
+            ServicioPedido.crear_servicio_cantos_pintados(pedido)
+        elif tipo == 'ENCUADERNADO':
+            ServicioPedido.crear_servicio_encuadernado(pedido)
 
     @staticmethod
     def vender_stock(

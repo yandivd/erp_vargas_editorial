@@ -333,12 +333,23 @@ export default function PedidosTable({
                     )}
                   </td>
                   <td className={tdClass}>
-                    <span
-                      className="inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold"
-                      style={estadoStyle(pedido.estado_color)}
-                    >
-                      {pedido.estado_nombre}
-                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      <span
+                        className="inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold"
+                        style={estadoStyle(pedido.estado_color)}
+                      >
+                        {pedido.estado_nombre}
+                      </span>
+                      {pedido.estados_paralelos.map((estado) => (
+                        <span
+                          key={estado.id}
+                          className="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+                          style={estadoStyle(estado.color)}
+                        >
+                          {estado.nombre}
+                        </span>
+                      ))}
+                    </div>
                   </td>
                   <td className={tdClass}>
                     <div>{formatDate(pedido.fecha_pedido)}</div>
