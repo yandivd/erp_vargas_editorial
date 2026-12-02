@@ -382,14 +382,6 @@ export default function CatalogoNavbar({
             ) : resultados.length === 0 ? (
               <div className="py-8 text-center text-sm text-slate-400">
                 <p>No encontramos libros con ese título o autor.</p>
-                <button
-                  type="button"
-                  onClick={solicitarDesdeBusqueda}
-                  className="mt-3 inline-flex items-center gap-2 rounded-full border border-amber-300/40 bg-amber-300/10 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-300/20 hover:text-amber-100"
-                >
-                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                  Solicitar “{texto.trim() || "este libro"}”
-                </button>
               </div>
             ) : (
               <ul className="space-y-2">
@@ -424,6 +416,22 @@ export default function CatalogoNavbar({
                 ))}
               </ul>
             )}
+            </div>
+
+            <div className="mt-4 rounded-xl border border-amber-300/20 bg-slate-950/60 p-3">
+              <p className="text-xs text-slate-400">
+                ¿No encuentras el libro que buscas?
+              </p>
+              <button
+                type="button"
+                onClick={solicitarDesdeBusqueda}
+                className="mt-2 inline-flex max-w-full items-center gap-2 rounded-full border border-amber-300/40 bg-amber-300/10 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-300/20 hover:text-amber-100"
+              >
+                <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  Solicitar “{texto.trim() || "este libro"}”
+                </span>
+              </button>
             </div>
           </div>
         </div>
