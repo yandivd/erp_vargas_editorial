@@ -76,6 +76,17 @@ export type ResumenKpis = {
   total_ingresos: number;
   total_gastos_operativos: number;
   utilidades: number;
+  ingresos_operativos: number;
+  ventas_operativas: number;
+  gastos_operativos: number;
+  utilidades_operativas: number;
+  costo_produccion_operativo: number;
+  gastos_operativos_generales: number;
+  pagos_proveedores_operativo: number;
+  depreciacion_operativa: number;
+  propinas_operativas: number;
+  gasto_fijo_operativo: number;
+  mensajeria_operativa: number;
   total_recaudado_ventas: number;
   ganancia_promedio_pedido: number;
   total_pedidos: number;
@@ -126,6 +137,38 @@ export type VentaMensual = {
   mes: string;
   pedidos: number;
   dinero: number;
+};
+
+export type PuntoIngresoReconocido = {
+  label: string;
+  ingresos: number;
+};
+
+export type IngresosReconocidos = {
+  anual: PuntoIngresoReconocido[];
+  mensual: PuntoIngresoReconocido[];
+  semanal: PuntoIngresoReconocido[];
+};
+
+export type DetalleIngresoOperativo = {
+  tipo: "pedido" | "mensajeria" | "propina";
+  fecha: string;
+  referencia: string | number;
+  cliente: string;
+  libro: string;
+  precio_venta: number;
+  costo_mensajeria: number;
+  propina: number;
+  total: number;
+};
+
+export type DetalleGastoOperativo = {
+  tipo: "produccion" | "gasto_operativo" | "proveedor" | "depreciacion";
+  fecha: string;
+  referencia: string | number;
+  cliente: string;
+  concepto: string;
+  total: number;
 };
 
 export type PedidosCreadosMes = {
@@ -259,6 +302,9 @@ export type DashboardResumen = {
   costo_unitario: CostoUnitario[];
   tendencia: TendenciaMes[];
   ventas_mensuales: VentaMensual[];
+  ingresos_reconocidos: IngresosReconocidos;
+  detalle_ingresos_operativos: DetalleIngresoOperativo[];
+  detalle_gastos_operativos: DetalleGastoOperativo[];
   pedidos_creados_por_mes: PedidosCreadosMes[];
   pedidos_creados_anios: number[];
   gasto_caja_vs_gasto_libros: GastoCajaVsGastoLibros;
@@ -408,9 +454,78 @@ export type FinanzasKpis = {
   pendientes_por_cobrar: number;
   pasivos: number;
   dinero_proyectado: number;
+  gastos_caja: number;
   efectivo_arqueo: number;
   liquidez_estado: "perfecta" | "comprometida" | "riesgo";
   liquidez_mensaje: string;
+  proyeccion_riesgo: boolean;
+};
+
+export type GastoCajaCategoria = {
+  categoria: string;
+  total: number;
+};
+
+export type MovimientoCajaDetalle = {
+  id: number;
+  fecha: string;
+  categoria: string;
+  categoria_clave: string;
+  concepto: string;
+  metodo: string;
+  moneda: string;
+  monto: number;
+  monto_cup: number;
+  cliente: string;
+  proveedor: string;
+  pedido: string;
+};
+
+export type PedidoRecaudadoDetalle = {
+  pedido_id: number;
+  referencia: string;
+  cliente: string;
+  fecha_entrega: string | null;
+  precio_venta: number;
+};
+
+export type GananciaPedidoDetalle = {
+  pedido_id: number;
+  referencia: string;
+  cliente: string;
+  fecha_entrega: string | null;
+  ingreso_neto: number;
+  costo_estimado: number;
+  ganancia: number;
+};
+
+export type PendienteCobrarDetalle = {
+  pedido_id: number;
+  referencia: string;
+  cliente: string;
+  estado: string;
+  fecha_pedido: string | null;
+  fecha_entrega_prometida: string | null;
+  saldo_pendiente: number;
+};
+
+export type PasivoDetalle = {
+  categoria: string;
+  concepto: string;
+  total: number;
+};
+
+export type PuntoProyeccionCaja = {
+  semana: string;
+  saldo_real: number | null;
+  saldo_proyectado: number | null;
+};
+
+export type ProyeccionCaja = {
+  puntos: PuntoProyeccionCaja[];
+  riesgo: boolean;
+  semana_riesgo: string | null;
+  saldo_minimo: number;
 };
 
 export type DashboardFinanzas = {
@@ -418,6 +533,15 @@ export type DashboardFinanzas = {
   kpis: FinanzasKpis;
   tendencia_mensual: TendenciaMensual[];
   liquidez_real: LiquidezReal;
+  gastos_caja_por_categoria: GastoCajaCategoria[];
+  ingresos_caja_por_categoria: GastoCajaCategoria[];
+  detalle_ingresos_caja: MovimientoCajaDetalle[];
+  detalle_gastos_caja: MovimientoCajaDetalle[];
+  detalle_recaudado_ventas: PedidoRecaudadoDetalle[];
+  detalle_ganancia_pedidos: GananciaPedidoDetalle[];
+  detalle_pendientes_cobrar: PendienteCobrarDetalle[];
+  detalle_pasivos: PasivoDetalle[];
+  proyeccion_caja: ProyeccionCaja;
 };
 
 export type MaterialFaltanteDetalle = {

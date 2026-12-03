@@ -23,6 +23,7 @@ import {
 import type {
   ComportamientoPedidoMes,
   ComposicionIngresos,
+  GastoCajaCategoria,
   GastoCajaLibroMes,
   DesgloseIngreso,
   DistribucionSellos,
@@ -33,6 +34,8 @@ import type {
   PedidosCreadosMes,
   PedidosMesSerie,
   ProyeccionMes,
+  PuntoIngresoReconocido,
+  PuntoProyeccionCaja,
   SemanaMovimiento,
   TendenciaFidelidad,
   TendenciaMes,
@@ -280,6 +283,117 @@ export function VentasMensualesChart({ data }: { data: VentaMensual[] }) {
           strokeWidth={2}
           dot={false}
           activeDot={{ r: 4 }}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function IngresosReconocidosChart({
+  data,
+}: {
+  data: PuntoIngresoReconocido[];
+}) {
+  if (!data.length) {
+    return <EmptyChart message="Sin ingresos reconocidos en el período" />;
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+        <XAxis dataKey="label" tick={axisTick} interval="preserveStartEnd" />
+        <YAxis
+          tick={axisTick}
+          width={70}
+          tickFormatter={(value) => money(Number(value))}
+        />
+        <Tooltip formatter={tooltipMoney} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        <Line
+          type="monotone"
+          dataKey="ingresos"
+          name="Ingresos reconocidos"
+          stroke="#10b981"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 4 }}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function GastosCajaChart({ data }: { data: GastoCajaCategoria[] }) {
+  if (!data.length) {
+    return <EmptyChart message="Sin gastos de caja en el período" />;
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <PieChart>
+        <Pie
+          data={data}
+          dataKey="total"
+          nameKey="categoria"
+          innerRadius={55}
+          outerRadius={90}
+          paddingAngle={2}
+        >
+          {data.map((entry, index) => (
+            <Cell
+              key={`${entry.categoria}-${index}`}
+              fill={chartColors[index % chartColors.length]}
+            />
+          ))}
+        </Pie>
+        <Tooltip formatter={tooltipMoney} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function ProyeccionCajaChart({
+  data,
+}: {
+  data: PuntoProyeccionCaja[];
+}) {
+  if (!data.length) {
+    return <EmptyChart message="Sin datos de proyección de caja" />;
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+        <XAxis dataKey="semana" tick={axisTick} />
+        <YAxis
+          tick={axisTick}
+          width={70}
+          tickFormatter={(value) => money(Number(value))}
+        />
+        <Tooltip formatter={tooltipMoney} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        <ReferenceLine y={0} stroke="#ef4444" strokeDasharray="4 4" />
+        <Line
+          type="monotone"
+          dataKey="saldo_real"
+          name="Saldo real"
+          stroke="#10b981"
+          strokeWidth={2}
+          connectNulls
+          dot={{ r: 3 }}
+        />
+        <Line
+          type="monotone"
+          dataKey="saldo_proyectado"
+          name="Saldo proyectado"
+          stroke="#3b82f6"
+          strokeWidth={2}
+          strokeDasharray="6 4"
+          connectNulls
+          dot={{ r: 3 }}
         />
       </LineChart>
     </ResponsiveContainer>
