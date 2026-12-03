@@ -37,11 +37,14 @@ function resolverPeriodo(params: {
     params.modo === "personalizado" ||
     ((params.desde || params.hasta) && params.modo !== "anual")
   ) {
-    return {
-      desde: params.desde ?? "",
-      hasta: params.hasta ?? "",
-      modo: "personalizado",
-    };
+    let desde = params.desde ?? "";
+    let hasta = params.hasta ?? "";
+    if (desde && !hasta) {
+      hasta = desde;
+    } else if (hasta && !desde) {
+      desde = hasta;
+    }
+    return { desde, hasta, modo: "personalizado" };
   }
 
   const hoy = fechaLocal();

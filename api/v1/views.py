@@ -45,6 +45,7 @@ from core.services import (
     CATEGORIA_VUELTO_CLIENTE,
     Q_NO_EGRESO_OPERATIVO,
     Q_NO_INGRESO_OPERATIVO,
+    calcular_materiales_criticos,
     dashboard_distribucion_utilidades,
     depreciacion_activos_mensual,
     generar_recomendaciones_financieras,
@@ -332,6 +333,13 @@ def tarjeta_qr(request):
     response = HttpResponse(generar_qr_png(url), content_type='image/png')
     response['Content-Disposition'] = 'attachment; filename="qr-tarjeta.png"'
     return response
+
+
+@api_view(['GET'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def materiales_criticos(request):
+    return Response({'ok': True, 'data': calcular_materiales_criticos()})
 
 
 @api_view(['GET'])

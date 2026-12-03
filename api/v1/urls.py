@@ -59,6 +59,11 @@ urlpatterns = [
         name='dashboard_flujo_caja_proyectado',
     ),
     path('dashboard/produccion/', views.dashboard, {'tab': 'produccion'}, name='dashboard_produccion'),
+    path(
+        'dashboard/materiales-criticos/',
+        views.materiales_criticos,
+        name='dashboard_materiales_criticos',
+    ),
     path('dashboard/clientes/', views.dashboard, {'tab': 'clientes'}, name='dashboard_clientes'),
     path('dashboard/fidelidad/', views.dashboard, {'tab': 'fidelidad'}, name='dashboard_fidelidad'),
     path('dashboard/leads/', views.dashboard, {'tab': 'leads'}, name='dashboard_leads'),

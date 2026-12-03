@@ -193,6 +193,32 @@ export default function DashboardTabsClient({
     return () => window.clearTimeout(handle);
   }, [activeTab, filters.desde, filters.hasta, filters.modo, loadTab]);
 
+  useEffect(() => {
+    window.history.replaceState(
+      null,
+      "",
+      tabHref(activeTab, filters.desde, filters.hasta, filters.modo),
+    );
+  }, [activeTab, filters.desde, filters.hasta, filters.modo]);
+
+  const handleFiltersChange = useCallback(
+    (next: {
+      desde: string;
+      hasta: string;
+      modo: DashboardPeriodMode;
+    }) => {
+      setError(null);
+      setFilters(next);
+      setCurrentMeta((previous) => ({
+        ...previous,
+        desde: next.desde,
+        hasta: next.hasta,
+        modo: next.modo,
+      }));
+    },
+    [],
+  );
+
   const handleTabSelect = (
     target: string,
     event: React.MouseEvent<HTMLAnchorElement>,
@@ -234,9 +260,7 @@ export default function DashboardTabsClient({
         modo={filters.modo}
         meta={currentMeta}
         onTabSelect={handleTabSelect}
-        onPeriodoChange={(nuevoModo) =>
-          setFilters((previous) => ({ ...previous, modo: nuevoModo }))
-        }
+        onFiltersChange={handleFiltersChange}
       />
 
       {error ? (

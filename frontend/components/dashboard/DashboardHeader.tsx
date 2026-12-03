@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import {
   BookOpen,
   Bot,
@@ -64,6 +64,24 @@ function tabHref(
   return `/?tab=${tab}&${filter}`;
 }
 
+function fechaHoyHavana(): string {
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Havana",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const valor = (tipo: string) =>
+    partes.find((parte) => parte.type === tipo)?.value ?? "";
+  return `${valor("year")}-${valor("month")}-${valor("day")}`;
+}
+
+type DashboardFilters = {
+  desde: string;
+  hasta: string;
+  modo: DashboardPeriodMode;
+};
+
 export default function DashboardHeader({
   tab,
   desde,
@@ -71,7 +89,7 @@ export default function DashboardHeader({
   modo,
   meta,
   onTabSelect,
-  onPeriodoChange,
+  onFiltersChange,
 }: {
   tab: DashboardTab;
   desde: string;
@@ -82,12 +100,52 @@ export default function DashboardHeader({
     tab: DashboardTab,
     event: MouseEvent<HTMLAnchorElement>,
   ) => void;
-  onPeriodoChange?: (modo: DashboardPeriodMode) => void;
+  onFiltersChange?: (filters: DashboardFilters) => void;
 }) {
-  const [modoSeleccionado, setModoSeleccionado] =
-    useState<DashboardPeriodMode>(modo);
-  const filterQuery = buildFilterQuery(desde, hasta, modoSeleccionado);
+  const filterQuery = buildFilterQuery(desde, hasta, modo);
   const exportHref = `/api/bff/exportar-ia?${filterQuery}`;
+
+  const aplicarModo = (nuevoModo: DashboardPeriodMode) => {
+    if (nuevoModo === "anual") {
+      const hoy = fechaHoyHavana();
+      onFiltersChange?.({
+        desde: `${hoy.slice(0, 4)}-01-01`,
+        hasta: hoy,
+        modo: nuevoModo,
+      });
+      return;
+    }
+    if (nuevoModo === "global") {
+      onFiltersChange?.({ desde: "", hasta: "", modo: nuevoModo });
+      return;
+    }
+    const fecha = hasta || desde || fechaHoyHavana();
+    onFiltersChange?.({
+      desde: desde || fecha,
+      hasta: hasta || fecha,
+      modo: nuevoModo,
+    });
+  };
+
+  const aplicarDesde = (valor: string) => {
+    if (!valor) {
+      const nuevoModo = hasta ? modo : "anual";
+      onFiltersChange?.({ desde: "", hasta, modo: nuevoModo });
+      return;
+    }
+    const nuevoHasta = valor;
+    onFiltersChange?.({ desde: valor, hasta: nuevoHasta, modo: "personalizado" });
+  };
+
+  const aplicarHasta = (valor: string) => {
+    if (!valor) {
+      const nuevoModo = desde ? modo : "anual";
+      onFiltersChange?.({ desde, hasta: "", modo: nuevoModo });
+      return;
+    }
+    const nuevoDesde = desde && desde <= valor ? desde : valor;
+    onFiltersChange?.({ desde: nuevoDesde, hasta: valor, modo: "personalizado" });
+  };
 
   return (
     <>
@@ -103,6 +161,7 @@ export default function DashboardHeader({
         <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end">
           <form
             method="get"
+            onSubmit={(event) => event.preventDefault()}
             className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end"
           >
             <input type="hidden" name="tab" value={tab} />
@@ -116,12 +175,10 @@ export default function DashboardHeader({
               <select
                 id="modo"
                 name="modo"
-                value={modoSeleccionado}
-                onChange={(event) => {
-                  const nuevoModo = event.target.value as DashboardPeriodMode;
-                  setModoSeleccionado(nuevoModo);
-                  onPeriodoChange?.(nuevoModo);
-                }}
+                value={modo}
+                onChange={(event) =>
+                  aplicarModo(event.target.value as DashboardPeriodMode)
+                }
                 className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
               >
                 <option value="anual">Año actual</option>
@@ -140,9 +197,9 @@ export default function DashboardHeader({
                 id="desde"
                 type="date"
                 name="desde"
-                defaultValue={desde}
-                disabled={modoSeleccionado !== "personalizado"}
-                className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100 disabled:text-slate-400"
+                value={desde}
+                onChange={(event) => aplicarDesde(event.target.value)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
               />
             </div>
             <div>
@@ -156,9 +213,9 @@ export default function DashboardHeader({
                 id="hasta"
                 type="date"
                 name="hasta"
-                defaultValue={hasta}
-                disabled={modoSeleccionado !== "personalizado"}
-                className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-100 disabled:text-slate-400"
+                value={hasta}
+                onChange={(event) => aplicarHasta(event.target.value)}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
               />
             </div>
             <button
@@ -216,11 +273,11 @@ export default function DashboardHeader({
           {meta?.referencia_corte ? ` (referencia ${meta.referencia_corte})` : ""}.
         </span>
         <span className="text-muted">
-          {modoSeleccionado === "global"
+          {modo === "global"
             ? "Global incluye el historial anterior al corte."
-            : modoSeleccionado === "anual"
+            : modo === "anual"
               ? "El filtro anual aplica a todos los KPIs."
-              : "El rango elegido aplica a todos los KPIs."}
+              : "El rango elegido aplica a todos los KPIs. Marca una fecha en Desde para filtrar solo ese día."}
         </span>
       </div>
 
@@ -232,7 +289,7 @@ export default function DashboardHeader({
           return (
             <Link
               key={item.id}
-              href={tabHref(item.id, desde, hasta, modoSeleccionado)}
+              href={tabHref(item.id, desde, hasta, modo)}
               onClick={
                 onTabSelect ? (event) => onTabSelect(item.id, event) : undefined
               }

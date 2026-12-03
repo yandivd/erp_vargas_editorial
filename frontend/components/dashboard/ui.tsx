@@ -24,6 +24,8 @@ export function KpiCard({
   tone = "neutral",
   valueClassName = "",
   href,
+  onClick,
+  footer,
 }: {
   label: string;
   value: ReactNode;
@@ -31,6 +33,8 @@ export function KpiCard({
   tone?: KpiTone;
   valueClassName?: string;
   href?: string;
+  onClick?: () => void;
+  footer?: ReactNode;
 }) {
   const className =
     "relative block h-full overflow-hidden rounded-xl border border-line border-t-4 bg-white p-5 transition-all duration-300 hover:-translate-y-[3px] hover:shadow-[0_10px_15px_-3px_rgba(0,0,0,0.05)]";
@@ -46,6 +50,7 @@ export function KpiCard({
         {value}
       </div>
       {sub ? <div className="mt-2 text-[0.72rem] text-muted">{sub}</div> : null}
+      {footer ? <div className="mt-3">{footer}</div> : null}
     </>
   );
 
@@ -54,6 +59,19 @@ export function KpiCard({
       <Link href={href} className={className} style={style}>
         {content}
       </Link>
+    );
+  }
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`${className} cursor-pointer text-left`}
+        style={style}
+      >
+        {content}
+      </button>
     );
   }
 
