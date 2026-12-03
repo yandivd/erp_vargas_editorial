@@ -2266,6 +2266,183 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
     return result
 
 
+def calcular_materiales_criticos():
+    from core.models import Parametro
+
+    def _decimal(valor, default=Decimal('0')):
+        try:
+            return Decimal(str(valor))
+        except (InvalidOperation, TypeError, ValueError):
+            return Decimal(str(default))
+
+    def _stock(material, usar_consumo=False):
+        if not material:
+            return Decimal('0')
+        if (
+            usar_consumo
+            and _decimal(material.stock_consumo) > 0
+        ):
+            return _decimal(material.stock_consumo)
+        return _decimal(material.stock_actual)
+
+    materiales = Material.objects.filter(activo=True)
+    cache_materiales = {}
+
+    def _buscar_material(*nombres):
+        clave = tuple(nombres)
+        if clave in cache_materiales:
+            return cache_materiales[clave]
+        encontrado = None
+        for nombre in nombres:
+            encontrado = materiales.filter(nombre__iexact=nombre).first()
+            if encontrado:
+                break
+        if not encontrado:
+            for nombre in nombres:
+                encontrado = materiales.filter(nombre__icontains=nombre).first()
+                if encontrado:
+                    break
+        cache_materiales[clave] = encontrado
+        return encontrado
+
+    paginas_por_hoja = max(
+        1, int(_decimal(Parametro.get('paginas_por_hoja', 4)))
+    )
+    hojas_por_paquete = max(
+        Decimal('1'), _decimal(Parametro.get('hojas_por_paquete', 500))
+    )
+    libros_por_pomo_tinta = max(
+        Decimal('1'),
+        _decimal(Parametro.get('libros_por_pomo_tinta', 15)),
+    )
+    libros_por_pomo_pegamento = max(
+        Decimal('1'),
+        _decimal(Parametro.get('libros_por_pomo_pegamento', 20)),
+    )
+    esquineros_por_libro = max(
+        Decimal('0'),
+        _decimal(Parametro.get('esquineros_por_libro', 4)),
+    )
+
+    pedidos_impresion = (
+        Pedido.objects.filter(
+            es_historico=False,
+            estado__nombre='Pendiente a impresión',
+        )
+        .select_related('libro')
+    )
+    pedidos_tinta_pegamento = (
+        Pedido.objects.filter(
+            es_historico=False,
+            estado__nombre__in=['Pendiente a impresión', 'Impreso'],
+        )
+        .select_related('libro')
+    )
+    pedidos_taller = (
+        Pedido.objects.filter(
+            es_historico=False,
+            estado__nombre__in=ESTADOS_TIEMPO_ORDEN,
+        )
+        .filter(Q(lleva_esquineros=True) | Q(lleva_cantos_tintados=True))
+        .select_related('libro')
+    )
+
+    hojas_necesarias = Decimal('0')
+    for pedido in pedidos_impresion:
+        paginas = max(0, int(_decimal(pedido.libro.paginas)))
+        hojas_por_libro = (
+            paginas + paginas_por_hoja - 1
+        ) // paginas_por_hoja
+        hojas_necesarias += (
+            Decimal(hojas_por_libro) * _decimal(pedido.cantidad or 1)
+        )
+    paquetes_necesarios = hojas_necesarias / hojas_por_paquete
+
+    libros_tinta_pegamento = sum(
+        _decimal(pedido.cantidad or 1)
+        for pedido in pedidos_tinta_pegamento
+    )
+    libros_esquineros = sum(
+        _decimal(pedido.cantidad or 1)
+        for pedido in pedidos_taller
+    )
+
+    def _pomos_necesarios(libros, libros_por_pomo):
+        if libros <= 0:
+            return Decimal('0')
+        return Decimal(
+            int(
+                (libros + libros_por_pomo - 1) // libros_por_pomo
+            )
+        )
+
+    definiciones = [
+        {
+            'material': 'Hojas',
+            'nombres': ('Hojas', 'Resma'),
+            'necesario': paquetes_necesarios,
+            'unidad': 'paquete',
+        },
+        {
+            'material': 'Tinta',
+            'nombres': ('Tinta',),
+            'necesario': _pomos_necesarios(
+                libros_tinta_pegamento, libros_por_pomo_tinta
+            ),
+            'unidad': 'pomo',
+            'usar_consumo': True,
+        },
+        {
+            'material': 'Pegamento',
+            'nombres': ('Pegamento',),
+            'necesario': _pomos_necesarios(
+                libros_tinta_pegamento, libros_por_pomo_pegamento
+            ),
+            'unidad': 'pomo',
+        },
+        {
+            'material': 'Esquineros',
+            'nombres': ('Esquineros', 'Esquinero'),
+            'necesario': libros_esquineros * esquineros_por_libro,
+            'unidad': 'unidad',
+        },
+    ]
+
+    resultado = []
+    for definicion in definiciones:
+        material = _buscar_material(*definicion['nombres'])
+        disponible = _stock(
+            material, definicion.get('usar_consumo', False)
+        )
+        necesario = _decimal(definicion['necesario'])
+        faltante = max(Decimal('0'), necesario - disponible)
+        if disponible < 0:
+            estado = 'CRITICO'
+        elif faltante <= 0:
+            estado = 'OK'
+        elif necesario > 0 and faltante / necesario <= Decimal('0.20'):
+            estado = 'ALERTA'
+        else:
+            estado = 'CRITICO'
+        if disponible > 0:
+            consumo_pct = min(
+                Decimal('100'), necesario / disponible * Decimal('100')
+            )
+        else:
+            consumo_pct = Decimal('100') if necesario > 0 else Decimal('0')
+        resultado.append({
+            'material': definicion['material'],
+            'material_id': material.id if material else None,
+            'disponible': round(float(disponible), 2),
+            'necesario': round(float(necesario), 2),
+            'faltante': round(float(faltante), 2),
+            'unidad': definicion['unidad'],
+            'consumo_pct': round(float(consumo_pct), 1),
+            'estado': estado,
+        })
+    return resultado
+
+
 def dashboard_produccion(desde=None, hasta=None):
     pedidos = Pedido.objects.filter(cliente__isnull=False, es_historico=False)
     if desde:
@@ -2539,6 +2716,7 @@ def dashboard_produccion(desde=None, hasta=None):
         'comportamiento_pedidos_mes': comportamiento_data,
         'tiempos_por_estado': tiempos_data,
         'pedidos_estancados_data': pedidos_estancados_data,
+        'materiales_criticos': calcular_materiales_criticos(),
         'pedidos_mes_data': {
             'labels': [m.strftime('%b %Y') for m in meses],
             'series': [

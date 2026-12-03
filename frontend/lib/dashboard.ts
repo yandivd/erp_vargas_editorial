@@ -379,6 +379,17 @@ export type PedidoEstancado = {
   fecha_estado: string;
 };
 
+export type MaterialCritico = {
+  material: string;
+  material_id: number | null;
+  disponible: number;
+  necesario: number;
+  faltante: number;
+  unidad: string;
+  consumo_pct: number;
+  estado: "OK" | "ALERTA" | "CRITICO";
+};
+
 export type DashboardProduccion = {
   kpis: ProduccionKpis;
   top10_data: TopLibro[];
@@ -386,6 +397,7 @@ export type DashboardProduccion = {
   comportamiento_pedidos_mes: ComportamientoPedidoMes[];
   tiempos_por_estado: TiempoEstado[];
   pedidos_estancados_data: PedidoEstancado[];
+  materiales_criticos: MaterialCritico[];
   pedidos_mes_data: {
     labels: string[];
     series: PedidosMesSerie[];

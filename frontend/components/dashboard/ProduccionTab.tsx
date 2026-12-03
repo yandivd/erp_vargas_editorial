@@ -1,12 +1,15 @@
 import Link from "next/link";
 import {
+  AlertTriangle,
   BarChart3,
+  CheckCircle2,
   Clock,
+  Package,
   TrendingUp,
   Trophy,
 } from "lucide-react";
-import type { DashboardProduccion } from "@/lib/dashboard";
-import { integer, money } from "@/lib/format";
+import type { DashboardProduccion, MaterialCritico } from "@/lib/dashboard";
+import { integer, money, number } from "@/lib/format";
 import {
   BottleneckFunnelChart,
   MonthlyOrdersChart,
@@ -23,6 +26,116 @@ import {
   tdClass,
   thClass,
 } from "./ui";
+
+const UNIDADES_MATERIAL: Record<string, string> = {
+  paquete: "paquetes",
+  pomo: "pomos",
+  unidad: "unidades",
+  hoja: "hojas",
+  litro: "litros",
+  ml: "ml",
+};
+
+function MaterialesCriticosCard({
+  materiales,
+}: {
+  materiales: MaterialCritico[];
+}) {
+  return (
+    <SectionCard
+      title="Materiales Críticos"
+      icon={<Package className="h-5 w-5 text-amber-500" aria-hidden="true" />}
+    >
+      <p className="mb-4 text-xs text-muted">
+        Estimación de materiales para los pedidos pendientes de producción.
+      </p>
+      {materiales.length ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {materiales.map((item) => {
+            const unidad = UNIDADES_MATERIAL[item.unidad] ?? item.unidad;
+            const consumo = Math.max(
+              0,
+              Math.min(100, Number(item.consumo_pct ?? 0)),
+            );
+            const esCritico = item.estado === "CRITICO";
+            const esAlerta = item.estado === "ALERTA";
+            const badgeClass = esCritico
+              ? "border-red-200 bg-red-50 text-red-600"
+              : esAlerta
+                ? "border-amber-200 bg-amber-50 text-amber-600"
+                : "border-emerald-200 bg-emerald-50 text-emerald-600";
+            const barClass = esCritico
+              ? "bg-red-500"
+              : esAlerta
+                ? "bg-amber-500"
+                : "bg-emerald-500";
+            return (
+              <div
+                key={item.material}
+                className="rounded-lg border border-line bg-app p-3"
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {esCritico || esAlerta ? (
+                      <AlertTriangle
+                        className={`h-4 w-4 ${
+                          esCritico ? "text-red-500" : "text-amber-500"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <CheckCircle2
+                        className="h-4 w-4 text-emerald-500"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="text-sm font-bold text-ink">
+                      {item.material}
+                    </span>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[0.62rem] font-bold uppercase tracking-wide ${badgeClass}`}
+                    >
+                      {item.estado}
+                    </span>
+                  </div>
+                  <span className="text-xs text-muted">
+                    Stock {number(item.disponible)} {unidad}
+                  </span>
+                </div>
+                <div className="h-2.5 overflow-hidden rounded-full bg-white">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-500 ${barClass}`}
+                    style={{ width: `${consumo}%` }}
+                  />
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[0.7rem] text-muted">
+                  <span>
+                    Necesario {number(item.necesario)} {unidad}
+                  </span>
+                  <span
+                    className={
+                      item.faltante > 0
+                        ? "font-semibold text-red-600"
+                        : "font-semibold text-emerald-600"
+                    }
+                  >
+                    {item.faltante > 0
+                      ? `Faltan ${number(item.faltante)} ${unidad}`
+                      : "Stock suficiente"}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-sm text-muted">
+          No hay materiales activos configurados.
+        </p>
+      )}
+    </SectionCard>
+  );
+}
 
 export default function ProduccionTab({ data }: { data: DashboardProduccion }) {
   return (
@@ -71,6 +184,8 @@ export default function ProduccionTab({ data }: { data: DashboardProduccion }) {
           tone="cyan"
         />
       </div>
+
+      <MaterialesCriticosCard materiales={data.materiales_criticos ?? []} />
 
       <div className="mb-4 grid gap-3 md:grid-cols-2">
         <SectionCard
