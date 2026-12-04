@@ -2097,10 +2097,9 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
     )
     deuda_proveedores = deuda_proveedores_detalle()
     dinero_proyectado = (
-        pedidos_activos()
-        .filter(saldo_pendiente__gt=0)
-        .aggregate(t=Sum('saldo_pendiente'))['t']
-        or Decimal('0')
+        Decimal(str(total_disponible_cup))
+        + deuda_clientes
+        - deuda_proveedores['total']
     )
 
     atrasados = Pedido.objects.filter(
