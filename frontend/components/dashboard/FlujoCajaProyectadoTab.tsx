@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarClock, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, Info, Wallet, TrendingDown } from "lucide-react";
 import { KpiCard, SectionCard, tableClass, tableRowClass, tableWrapClass, tdClass, thClass } from "./ui";
 import type { DashboardFlujoCajaProyectado, SemanaFlujoCaja } from "@/lib/dashboard";
 import { formatDate, money } from "@/lib/format";
