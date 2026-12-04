@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarClock, CheckCircle2, Info, TrendingDown, Wallet } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2 } from "lucide-react";
 import { KpiCard, SectionCard, tableClass, tableRowClass, tableWrapClass, tdClass, thClass } from "./ui";
 import type { DashboardFlujoCajaProyectado, SemanaFlujoCaja } from "@/lib/dashboard";
 import { formatDate, money } from "@/lib/format";
@@ -54,9 +54,8 @@ export default function FlujoCajaProyectadoTab({
 }: {
   data: DashboardFlujoCajaProyectado;
 }) {
-  const { kpis, semanas, meta, inventario_alerta } = data;
+  const { kpis, semanas, meta } = data;
   const riesgo = Boolean(kpis?.riesgo_liquidez);
-  const faltaMateriales = Boolean(inventario_alerta?.necesita_comprar);
 
   return (
     <>
@@ -83,48 +82,6 @@ export default function FlujoCajaProyectadoTab({
         </div>
       </div>
 
-      <div
-        className={`mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${
-          faltaMateriales
-            ? "border-amber-200 bg-amber-50 text-amber-800"
-            : "border-emerald-200 bg-emerald-50 text-emerald-800"
-        }`}
-        role={faltaMateriales ? "alert" : undefined}
-      >
-        {faltaMateriales ? (
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-        ) : (
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-        )}
-        <div>
-          <strong>
-            {faltaMateriales
-              ? "Faltan materiales para los pedidos en taller"
-              : "Stock suficiente para los pedidos en taller"}
-          </strong>
-          <div className="mt-1">
-            {faltaMateriales ? (
-              <>
-                Necesitas comprar {money(kpis?.compras_materiales_necesarias_cup ?? 0)} para cubrir{" "}
-                {inventario_alerta?.pedidos_con_falta ?? 0} de {inventario_alerta?.pedidos_en_taller ?? 0} pedidos.
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {(inventario_alerta?.materiales_faltantes ?? []).map((item) => (
-                    <span
-                      key={item.clave}
-                      className="rounded-md border border-amber-200 bg-white px-2 py-1 text-xs font-semibold text-amber-800"
-                    >
-                      {item.material}: {item.cantidad} {item.unidad} · {money(item.costo_falta_cup)}
-                    </span>
-                  ))}
-                </div>
-              </>
-            ) : (
-              `El stock actual cubre los ${inventario_alerta?.pedidos_en_taller ?? 0} pedidos en taller.`
-            )}
-          </div>
-        </div>
-      </div>
-
       <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
         <KpiCard
           label="Saldo inicial"
@@ -143,7 +100,7 @@ export default function FlujoCajaProyectadoTab({
         <KpiCard
           label="Salidas en 4 semanas"
           value={money(kpis?.salidas_4_semanas_cup ?? 0)}
-          sub="Materiales, electricidad, proveedores, gastos y nómina"
+          sub="Proveedores, gastos fijos y nómina"
           tone="red"
           valueClassName="text-red-500"
         />
@@ -167,20 +124,6 @@ export default function FlujoCajaProyectadoTab({
           sub="Peor saldo acumulado del periodo"
           tone={(kpis?.saldo_minimo_cup ?? 0) >= 0 ? "cyan" : "red"}
           valueClassName={(kpis?.saldo_minimo_cup ?? 0) >= 0 ? "text-cyan-600" : "text-red-500"}
-        />
-        <KpiCard
-          label="Stock para taller"
-          value={kpis?.materiales_stock_suficiente ? "Alcanza" : "Falta"}
-          sub={`${kpis?.pedidos_en_taller ?? 0} pedidos en taller · ${kpis?.pedidos_en_taller_con_falta ?? 0} con falta`}
-          tone={kpis?.materiales_stock_suficiente ? "emerald" : "amber"}
-          valueClassName={kpis?.materiales_stock_suficiente ? "text-emerald-600" : "text-amber-600"}
-        />
-        <KpiCard
-          label="Compras de materiales"
-          value={money(kpis?.compras_materiales_necesarias_cup ?? 0)}
-          sub="Para cubrir la demanda actual del taller"
-          tone={faltaMateriales ? "amber" : "emerald"}
-          valueClassName={faltaMateriales ? "text-amber-600" : "text-emerald-600"}
         />
       </div>
 
@@ -231,18 +174,6 @@ export default function FlujoCajaProyectadoTab({
                 <td colSpan={5} className={`${tdClass} font-bold uppercase tracking-wide text-red-800`}>
                   Salidas
                 </td>
-              </tr>
-              <tr className={tableRowClass}>
-                <td className={tdClass}>Compras de materiales</td>
-                {semanas.map((semana) => (
-                  <Celda key={semana.numero} semana={semana} clave="materiales_cup" />
-                ))}
-              </tr>
-              <tr className={tableRowClass}>
-                <td className={tdClass}>Electricidad (mensual)</td>
-                {semanas.map((semana) => (
-                  <Celda key={semana.numero} semana={semana} clave="electricidad_cup" />
-                ))}
               </tr>
               <tr className={tableRowClass}>
                 <td className={tdClass}>Pagos a proveedores</td>
