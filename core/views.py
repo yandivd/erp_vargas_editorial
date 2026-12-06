@@ -20,6 +20,8 @@ from .services import (
     REFERENCIA_CORTE_FINANCIERO,
     dashboard_clientes,
     dashboard_fidelidad,
+    dashboard_finanzas,
+    dashboard_leads,
     dashboard_produccion,
     dashboard_resumen,
     depreciacion_activos_mensual,
@@ -27,9 +29,6 @@ from .services import (
     normalizar_periodo,
     parse_fecha,
     proyeccion_flujo_caja_4_semanas,
-    resumen_para_ia,
-    secciones_rentabilidad_ia,
-    ServicioUtilidadRetirable,
     tasa_cambio,
 )
 
@@ -412,6 +411,526 @@ def dashboard(request):
     return render(request, 'dashboard.html', context)
 
 
+EXPLICACIONES_DASHBOARD_IA = {
+    'general': (
+        'Este archivo contiene unicamente los datos que alimentan las pestanas '
+        'del dashboard del ERP. La clave "dashboard" tiene una entrada por '
+        'pestana y "explicaciones" describe que representa cada seccion y cada '
+        'KPI. Los montos estan en CUP salvo que el nombre de la clave indique '
+        'USD o "equiv_cup". No hay secciones de rentabilidad ni resumenes '
+        'adicionales fuera del dashboard.'
+    ),
+    'meta': {
+        'periodo': (
+            'Fechas y modo del periodo seleccionado en el dashboard. "global" '
+            'significa historial completo sin filtro de fechas.'
+        ),
+        'corte_financiero': (
+            'Fecha desde la cual se consideran los datos financieros del '
+            'dashboard. Los movimientos anteriores son historial.'
+        ),
+        'referencia_corte': 'Numero de referencia del corte financiero.',
+        'tasa_cambio': 'CUP por 1 USD usados para consolidar montos.',
+        'advertencia_tasa': (
+            'Aviso cuando la tasa de cambio no esta configurada o es 1.00.'
+        ),
+        'generado_en': 'Fecha y hora en que se genero el archivo.',
+    },
+    'resumen': {
+        'descripcion': (
+            'Pestana Resumen: KPIs financieros y operativos del periodo, '
+            'desgloses de ingresos y gastos, tendencias, pedidos creados, '
+            'flujo de dinero y recomendaciones.'
+        ),
+        'secciones': {
+            'meta': 'Contexto del calculo: fechas, modo, corte y tasa.',
+            'kpis': 'Indicadores principales del periodo y saldos actuales.',
+            'desglose_ingresos': 'Ingresos operativos agrupados por concepto.',
+            'categorias_ingreso': 'Alias de desglose_ingresos.',
+            'categorias_ingresos': 'Alias de desglose_ingresos.',
+            'categorias_gastos': 'Gastos operativos agrupados por categoria.',
+            'costo_unitario': 'Costo unitario estimado por concepto de produccion.',
+            'tendencia': 'Ingresos y gastos por mes dentro del periodo.',
+            'ventas_mensuales': 'Ventas y pedidos entregados por mes.',
+            'ingresos_reconocidos': (
+                'Ingresos reconocidos por dia, mes y semana para el grafico de '
+                'ingresos.'
+            ),
+            'detalle_ingresos_operativos': (
+                'Filas que componen los ingresos operativos: ventas '
+                'entregadas, mensajeria y propinas.'
+            ),
+            'detalle_gastos_operativos': (
+                'Filas que componen los gastos operativos: costo de produccion, '
+                'gastos generales, proveedores y depreciacion.'
+            ),
+            'pedidos_creados_por_mes': (
+                'Serie historica de pedidos creados por mes (ventana de 3 anos). '
+                'Se mantiene por compatibilidad; el dashboard usa '
+                'pedidos_creados_periodo.'
+            ),
+            'pedidos_creados_anios': (
+                'Anios incluidos en pedidos_creados_por_mes.'
+            ),
+            'pedidos_creados_periodo': (
+                'Pedidos creados en el periodo seleccionado, agrupados por dia, '
+                'semana o mes, con el periodo anterior para comparar.'
+            ),
+            'gasto_caja_vs_gasto_libros': (
+                'Comparacion entre el gasto real de caja y el gasto imputado a '
+                'libros, con pendiente por imputar y detalle por material.'
+            ),
+            'ingresos_vs_gastos': 'Ingresos contra gastos por mes.',
+            'flujo_dinero_real': (
+                'Entradas y salidas reales de caja por mes, excluyendo '
+                'transferencias entre monedas y ajustes.'
+            ),
+            'tendencia_mensual': (
+                'Serie mensual que mezcla datos reales y proyeccion para el '
+                'grafico de tendencia.'
+            ),
+            'proyeccion': 'Proyeccion simple de ingresos y gastos a 6 meses.',
+            'semanal': 'Ingresos, vueltos y gastos agrupados por semana.',
+            'mapa_calor_dias': 'Ingresos por dia de la semana.',
+            'calor': 'Conteo de movimientos por dia de la semana y hora.',
+            'transacciones': 'Ultimas 20 transacciones de caja.',
+            'analisis_categorias': (
+                'Totales y cantidad de movimientos por categoria, tipo y moneda.'
+            ),
+            'consejos': 'Alertas automaticas generadas a partir de los KPIs.',
+            'ticket_por_categoria': (
+                'Ticket promedio de ventas por categoria de ingreso.'
+            ),
+            'recomendaciones': (
+                'Sugerencias automaticas de sueldos, marketing y utilidades.'
+            ),
+        },
+        'kpis': {
+            'ingresos_brutos_cup': 'Cobros brutos en CUP antes de vueltos.',
+            'vuelto_clientes_cup': 'Vueltos entregados a clientes en CUP.',
+            'ingresos_cup': 'Ingresos netos de caja en CUP.',
+            'gastos_cup': 'Gastos de caja en CUP.',
+            'gastos_totales_cup': 'Gastos de caja mas depreciacion, en CUP.',
+            'saldo_neto_cup': 'Ingresos netos menos gastos totales en CUP.',
+            'flujo_neto_cup': 'Ingresos netos menos gastos de caja en CUP.',
+            'ingresos_brutos_usd': 'Cobros brutos en USD antes de vueltos.',
+            'vuelto_clientes_usd': 'Vueltos entregados a clientes en USD.',
+            'ingresos_usd': 'Ingresos netos de caja en USD.',
+            'gastos_usd': 'Gastos de caja en USD.',
+            'saldo_neto_usd': 'Ingresos netos menos gastos totales en USD.',
+            'flujo_neto_usd': 'Ingresos netos menos gastos de caja en USD.',
+            'ingresos_brutos_equiv_cup': (
+                'Cobros brutos de ambas monedas convertidos a CUP.'
+            ),
+            'vuelto_clientes_equiv_cup': (
+                'Vueltos de ambas monedas convertidos a CUP.'
+            ),
+            'ingresos_equiv_cup': 'Ingresos netos consolidados en CUP.',
+            'gastos_equiv_cup': 'Gastos de caja consolidados en CUP.',
+            'gastos_totales_equiv_cup': (
+                'Gastos consolidados mas depreciacion, en CUP.'
+            ),
+            'depreciacion_activos_cup': 'Depreciacion de activos fijos en CUP.',
+            'saldo_neto_equiv_cup': (
+                'Saldo neto operativo consolidado en CUP.'
+            ),
+            'saldo_neto_contable_cup': (
+                'Saldo neto contable incluyendo depreciacion, en CUP.'
+            ),
+            'saldo_neto_equiv_usd': 'Saldo neto operativo consolidado en USD.',
+            'saldo_caja_cup': 'Saldo actual de caja en CUP.',
+            'saldo_caja_usd': 'Saldo actual de caja en USD.',
+            'saldo_caja_usd_equiv_cup': 'Saldo de caja USD convertido a CUP.',
+            'total_disponible_cup': 'Total disponible consolidado en CUP.',
+            'reserva_divisa_porcentaje': (
+                'Porcentaje de la caja mantenido en divisa.'
+            ),
+            'efectivo_ultimo_arqueo_cup': (
+                'Efectivo fisico del ultimo arqueo, en CUP.'
+            ),
+            'tarjeta_ultimo_arqueo_cup': (
+                'Monto en transferencia o tarjeta del ultimo arqueo, en CUP.'
+            ),
+            'total_ultimo_arqueo_cup': 'Total del ultimo arqueo, en CUP.',
+            'fecha_ultimo_arqueo': 'Fecha del ultimo arqueo de caja.',
+            'saldo_caja_equiv_cup': 'Saldo de caja consolidado en CUP.',
+            'saldo_caja_equiv_usd': 'Saldo de caja consolidado en USD.',
+            'margen': 'Margen porcentual de caja del periodo.',
+            'margen_operativo': (
+                'Utilidades operativas entre ingresos operativos, en porcentaje.'
+            ),
+            'margen_por_pedido_entregado': (
+                'Margen promedio por pedido entregado.'
+            ),
+            'total_ingresos': 'Ingresos operativos consolidados.',
+            'total_gastos_operativos': 'Gastos operativos consolidados.',
+            'utilidades': 'Utilidad operativa del periodo.',
+            'ingresos_operativos': (
+                'Ventas entregadas netas mas mensajeria mas propinas.'
+            ),
+            'ventas_operativas': 'Ventas entregadas netas del periodo.',
+            'gastos_operativos': (
+                'Costo de produccion mas gastos generales, proveedores y '
+                'depreciacion.'
+            ),
+            'utilidades_operativas': (
+                'Ingresos operativos menos gastos operativos.'
+            ),
+            'costo_produccion_operativo': (
+                'Costo real de produccion de los pedidos entregados.'
+            ),
+            'gastos_operativos_generales': (
+                'Gastos fijos y generales del periodo.'
+            ),
+            'pagos_proveedores_operativo': (
+                'Pagos a proveedores incluidos como gasto operativo.'
+            ),
+            'depreciacion_operativa': (
+                'Depreciacion incluida en el gasto operativo.'
+            ),
+            'propinas_operativas': 'Propinas recibidas en el periodo.',
+            'gasto_fijo_operativo': (
+                'Alias de gastos_operativos_generales.'
+            ),
+            'mensajeria_operativa': 'Ingresos por mensajeria.',
+            'total_recaudado_ventas': (
+                'Precio de venta total de pedidos entregados.'
+            ),
+            'ganancia_promedio_pedido': (
+                'Ganancia promedio por pedido entregado.'
+            ),
+            'total_pedidos': 'Cantidad de pedidos del periodo.',
+            'clientes_unicos': 'Clientes distintos con pedidos en el periodo.',
+            'ventas': 'Suma de precio_venta de los pedidos del periodo.',
+            'ganancia_promedio_cup': 'Ganancia promedio por pedido en CUP.',
+            'ganancia_promedio_usd': 'Ganancia promedio por pedido en USD.',
+            'pasivos_cup': 'Pasivos operativos totales en CUP.',
+            'pasivos_activos': 'Alias de pasivos_cup.',
+            'anticipos_cup': 'Anticipos pendientes de reconocer, en CUP.',
+            'servicios_impagos_cup': 'Servicios externos impagos, en CUP.',
+            'pedidos_activos': 'Pedidos activos con deuda o en proceso.',
+            'deuda_clientes': 'Saldo pendiente total de clientes, en CUP.',
+            'dinero_proyectado': (
+                'Disponible mas deuda de clientes menos deuda de proveedores.'
+            ),
+            'punto_equilibrio': 'Ventas necesarias para cubrir los costos fijos.',
+            'margen_contribucion': 'Margen de contribucion en porcentaje.',
+            'sueldo_dueno': 'Sueldo del dueno considerado en los costos.',
+            'flujo_caja_neto_mes': 'Flujo neto de caja del mes.',
+            'ingresos_caja_mes': 'Ingresos de caja del mes.',
+            'egresos_caja_mes': 'Egresos de caja del mes.',
+            'flujo_caja_neto': 'Flujo neto de caja del periodo.',
+            'ingresos_caja': 'Ingresos de caja del periodo.',
+            'egresos_caja': 'Egresos de caja del periodo.',
+        },
+    },
+    'finanzas': {
+        'descripcion': (
+            'Pestana Finanzas: movimientos reales de caja, liquidez, detalles '
+            'de cobros y pagos y proyeccion de caja.'
+        ),
+        'secciones': {
+            'meta': 'Contexto del calculo financiero.',
+            'kpis': 'Indicadores de caja, deuda y liquidez.',
+            'tendencia_mensual': 'Ingresos y gastos reales por mes.',
+            'liquidez_real': (
+                'Saldo real de caja por moneda, efectivo, transferencia y '
+                'diferencia contra el sistema.'
+            ),
+            'gastos_caja_por_categoria': (
+                'Egresos de caja agrupados por categoria.'
+            ),
+            'ingresos_caja_por_categoria': (
+                'Ingresos de caja agrupados por categoria.'
+            ),
+            'detalle_ingresos_caja': 'Movimientos individuales de ingreso.',
+            'detalle_gastos_caja': 'Movimientos individuales de egreso.',
+            'detalle_recaudado_ventas': (
+                'Pedidos entregados con el precio de venta recaudado.'
+            ),
+            'detalle_ganancia_pedidos': (
+                'Ganancia estimada por pedido entregado.'
+            ),
+            'detalle_pendientes_cobrar': (
+                'Pedidos con saldo pendiente de cobro.'
+            ),
+            'detalle_pasivos': 'Deudas y compromisos que forman los pasivos.',
+            'proyeccion_caja': 'Proyeccion de caja de las proximas semanas.',
+        },
+        'kpis': {
+            'total_ingresos': 'Ingresos de caja del periodo.',
+            'total_gastos': 'Gastos de caja del periodo.',
+            'utilidades': 'Ingresos de caja menos gastos de caja.',
+            'margen_ganancia': 'Utilidades entre ingresos, en porcentaje.',
+            'total_recaudado_ventas': (
+                'Precio de venta total de pedidos entregados.'
+            ),
+            'ganancia_promedio_pedido': (
+                'Ganancia promedio por pedido entregado.'
+            ),
+            'pendientes_por_cobrar': 'Saldo total pendiente de cobro.',
+            'pasivos': 'Total de pasivos operativos.',
+            'dinero_proyectado': (
+                'Disponible mas deuda de clientes menos deuda de proveedores.'
+            ),
+            'gastos_caja': 'Gastos de caja del periodo.',
+            'efectivo_arqueo': 'Efectivo fisico del ultimo arqueo.',
+            'liquidez_estado': (
+                'Estado de liquidez: perfecta, comprometida o riesgo.'
+            ),
+            'liquidez_mensaje': 'Explicacion del estado de liquidez.',
+            'proyeccion_riesgo': (
+                'Indica si la proyeccion detecta riesgo de liquidez.'
+            ),
+        },
+    },
+    'flujo_caja_proyectado': {
+        'descripcion': (
+            'Pestana Flujo de caja proyectado: estimacion semanal a 4 semanas '
+            'con entradas, salidas, materiales, nomina y riesgo de liquidez.'
+        ),
+        'secciones': {
+            'meta': 'Supuestos y metodos usados en la proyeccion.',
+            'kpis': 'Totales y alertas de la proyeccion a 4 semanas.',
+            'materiales_detalle': (
+                'Necesidad de materiales de pedidos en taller con entrega en '
+                'las proximas 4 semanas y stock disponible.'
+            ),
+            'inventario_alerta': (
+                'Faltantes de material para todos los pedidos en taller, sin '
+                'limite de fecha de entrega.'
+            ),
+            'semanas': 'Detalle semanal de entradas, salidas y saldo acumulado.',
+        },
+        'kpis': {
+            'saldo_inicial_cup': 'Saldo de caja al iniciar la proyeccion.',
+            'saldo_final_cup': 'Saldo estimado al final de las 4 semanas.',
+            'saldo_minimo_cup': (
+                'Saldo mas bajo estimado durante las 4 semanas.'
+            ),
+            'entradas_4_semanas_cup': 'Entradas de caja proyectadas.',
+            'salidas_4_semanas_cup': 'Salidas de caja proyectadas.',
+            'flujo_neto_4_semanas_cup': 'Entradas menos salidas proyectadas.',
+            'materiales_4_semanas_cup': 'Compra de materiales proyectada.',
+            'pedidos_materiales_revisados': (
+                'Pedidos revisados para calcular materiales.'
+            ),
+            'pedidos_con_material_faltante': (
+                'Pedidos con faltante de material en las proximas 4 semanas.'
+            ),
+            'materiales_stock_suficiente': (
+                'Indica si el stock cubre todos los pedidos en taller.'
+            ),
+            'pedidos_en_taller': 'Pedidos actualmente en taller.',
+            'pedidos_en_taller_con_falta': (
+                'Pedidos en taller con material faltante.'
+            ),
+            'compras_materiales_necesarias_cup': (
+                'Costo de materiales faltantes para todos los pedidos en taller.'
+            ),
+            'electricidad_4_semanas_cup': 'Electricidad proyectada.',
+            'proveedores_4_semanas_cup': (
+                'Pagos a proveedores de servicios proyectados.'
+            ),
+            'gastos_fijos_4_semanas_cup': 'Gastos fijos proyectados.',
+            'nomina_4_semanas_cup': 'Nomina proyectada.',
+            'riesgo_liquidez': (
+                'Indica si el saldo proyectado cae por debajo de cero.'
+            ),
+            'semana_riesgo': 'Primera semana con riesgo de liquidez.',
+        },
+    },
+    'produccion': {
+        'descripcion': (
+            'Pestana Produccion: carga de trabajo, tiempos por estado, libros '
+            'mas pedidos, pedidos estancados y materiales criticos.'
+        ),
+        'secciones': {
+            'kpis': 'Indicadores de produccion y capacidad.',
+            'top10_data': 'Los 10 libros con mas pedidos.',
+            'ranking_data': 'Ranking de libros por pedidos, clientes y ventas.',
+            'comportamiento_pedidos_mes': (
+                'Pedidos, entregas, ventas e ingresos por mes.'
+            ),
+            'tiempos_por_estado': (
+                'Tiempo promedio que los pedidos pasan en cada estado.'
+            ),
+            'pedidos_estancados_data': (
+                'Pedidos con demasiado tiempo en el estado actual.'
+            ),
+            'materiales_criticos': (
+                'Materiales con stock bajo o insuficiente para la produccion.'
+            ),
+            'pedidos_mes_data': (
+                'Series de pedidos por libro y mes para el grafico.'
+            ),
+        },
+        'kpis': {
+            'pedidos_totales': 'Pedidos del periodo.',
+            'libros_unicos': 'Libros distintos con pedidos.',
+            'libros_con_un_pedido': 'Libros con un solo pedido.',
+            'libros_repetidos': 'Libros con mas de un pedido.',
+            'lead_time_dias': 'Dias promedio desde el pedido hasta la entrega.',
+            'pedidos_estancados': 'Pedidos estancados en su estado actual.',
+            'capacidad_semanal': 'Libros que el taller puede producir por semana.',
+            'libros_producidos_30d': 'Libros producidos en los ultimos 30 dias.',
+        },
+    },
+    'clientes': {
+        'descripcion': (
+            'Pestana Clientes: cantidad y tipo de clientes, frecuencia de '
+            'compra y listas de clientes VIP y en riesgo.'
+        ),
+        'secciones': {
+            'kpis': 'Indicadores de la base de clientes.',
+            'tipo_cliente_data': 'Clientes nuevos, recurrentes y VIP.',
+            'frecuencia_data': (
+                'Cantidad de clientes segun numero de pedidos.'
+            ),
+            'clientes_vip_lista': 'Clientes con mayor valor de compra.',
+            'clientes_riesgo_lista': (
+                'Clientes que llevan mucho tiempo sin comprar.'
+            ),
+        },
+        'kpis': {
+            'clientes_unicos_total': 'Clientes distintos en el periodo.',
+            'clientes_nuevos': 'Clientes cuya primera compra es del periodo.',
+            'clientes_recurrentes': 'Clientes con compras anteriores.',
+            'clientes_vip': 'Clientes de mayor valor.',
+            'clientes_en_riesgo': 'Clientes sin comprar desde hace tiempo.',
+            'promedio_pedidos': 'Pedidos promedio por cliente.',
+        },
+    },
+    'fidelidad': {
+        'descripcion': (
+            'Pestana Fidelidad: estado del programa de tarjetas, sellos, '
+            'bonos, canjes, expiraciones y clientes en riesgo.'
+        ),
+        'secciones': {
+            'kpis': 'Indicadores del programa de fidelidad.',
+            'distribucion_sellos': (
+                'Cantidad de tarjetas segun sellos acumulados.'
+            ),
+            'composicion_ingresos': (
+                'Ingresos generados por clientes activos e inactivos.'
+            ),
+            'ticket_medio_data': (
+                'Ticket promedio y pedidos de clientes activos e inactivos.'
+            ),
+            'tendencia_mensual': (
+                'Bonos otorgados y canjeados por mes.'
+            ),
+            'clientes_riesgo_lista': (
+                'Clientes cuyos sellos estan por expirar.'
+            ),
+            'tarjetas_destacadas': 'Tarjetas con mas actividad.',
+            'bonos_pendientes_lista': 'Clientes con bonos por canjear.',
+        },
+        'kpis': {
+            'total_clientes': 'Clientes registrados en el sistema.',
+            'tarjetas_total': 'Tarjetas de fidelidad emitidas.',
+            'adopcion_tarjeta': (
+                'Porcentaje de clientes con tarjeta de fidelidad.'
+            ),
+            'tarjetas_activas': 'Tarjetas con sellos o bonos vigentes.',
+            'tarjetas_completas': 'Tarjetas que alcanzaron la meta de sellos.',
+            'clientes_con_bono': 'Clientes con bono disponible.',
+            'bono_pendiente_total': 'Monto total de bonos pendientes.',
+            'sellos_promedio': 'Sellos promedio por tarjeta.',
+            'sellos_totales': 'Sellos acumulados en todas las tarjetas.',
+            'meta_sellos': 'Sellos necesarios para completar una tarjeta.',
+            'bono_monto': 'Valor del bono al completar la tarjeta.',
+            'dias_expiracion': 'Dias antes de que expiren los sellos.',
+            'ticket_medio_activo': (
+                'Ticket promedio de clientes con tarjeta activa.'
+            ),
+            'ticket_medio_inactivo': (
+                'Ticket promedio de clientes sin tarjeta activa.'
+            ),
+            'pedidos_activos': 'Pedidos de clientes con tarjeta activa.',
+            'pedidos_inactivos': 'Pedidos de clientes sin tarjeta activa.',
+            'ingresos_activos': (
+                'Ingresos de clientes con tarjeta activa.'
+            ),
+            'ingresos_inactivos': (
+                'Ingresos de clientes sin tarjeta activa.'
+            ),
+            'ingresos_activos_30d': (
+                'Ingresos de clientes activos en los ultimos 30 dias.'
+            ),
+            'ingresos_activos_90d': (
+                'Ingresos de clientes activos en los ultimos 90 dias.'
+            ),
+            'bono_canjeado_total': 'Monto total de bonos canjeados.',
+            'pedidos_con_bono': 'Pedidos que usaron bono.',
+            'clientes_en_riesgo': 'Clientes con sellos proximos a expirar.',
+            'clientes_por_expirar': 'Clientes con sellos por expirar.',
+            'tasa_conversion_bono': (
+                'Porcentaje de tarjetas que generaron bono.'
+            ),
+            'tarjetas_convertidas': 'Tarjetas que generaron bono.',
+            'tasa_canje': 'Porcentaje de bonos que fueron canjeados.',
+            'monto_bono_otorgado': 'Monto total de bonos otorgados.',
+            'monto_bono_canjeado': 'Monto total de bonos canjeados.',
+            'tiempo_medio_bono': (
+                'Dias promedio entre otorgar y canjear un bono.'
+            ),
+            'bonos_otorgados': 'Cantidad de bonos otorgados.',
+            'sellos_expirados': 'Cantidad de sellos expirados.',
+            'eventos_expiracion': 'Cantidad de eventos de expiracion.',
+        },
+    },
+    'leads': {
+        'descripcion': (
+            'Pestana Leads: embudo de prospectos, conversion por estado y via '
+            'de contacto, tendencia y ultimos leads registrados.'
+        ),
+        'secciones': {
+            'kpis': 'Indicadores del embudo de leads.',
+            'por_estado': 'Leads agrupados por estado.',
+            'por_via': 'Leads agrupados por via de contacto.',
+            'tendencia': 'Leads creados por dia.',
+            'tendencia_mensual': (
+                'Leads, convertidos, perdidos y tasa de conversion por mes.'
+            ),
+            'conversion_por_via': (
+                'Tasa de conversion segun via de contacto.'
+            ),
+            'embudo': 'Etapas del embudo de ventas.',
+            'recientes': 'Ultimos 20 leads registrados.',
+        },
+        'kpis': {
+            'total': 'Leads del periodo.',
+            'convertidos': 'Leads que se convirtieron en clientes.',
+            'tasa_conversion': 'Porcentaje de leads convertidos.',
+            'nuevos': 'Leads en estado nuevo.',
+            'contactados': 'Leads contactados.',
+            'interesados': 'Leads interesados.',
+            'perdidos': 'Leads perdidos.',
+            'mes_total': 'Leads creados en el mes actual.',
+            'mes_convertidos': 'Leads convertidos en el mes actual.',
+            'ultimos_30': 'Leads creados en los ultimos 30 dias.',
+        },
+    },
+}
+
+
+def _descripcion_periodo(desde, hasta, modo):
+    rango = (
+        f'{desde.isoformat()} al {hasta.isoformat()}'
+        if desde and hasta
+        else 'Historial completo'
+    )
+    etiquetas = {
+        'global': 'Historial completo (sin filtro de fechas)',
+        'anual': f'Año actual: {rango}',
+        'mensual': f'Mes actual: {rango}',
+        'semanal': f'Semana actual: {rango}',
+        'personalizado': f'Rango personalizado: {rango}',
+    }
+    return etiquetas.get(modo, rango)
+
+
 def exportar_datos_ia(request):
     desde_str = request.GET.get('desde', '')
     hasta_str = request.GET.get('hasta', '')
@@ -421,65 +940,58 @@ def exportar_datos_ia(request):
     incluir_historial = modo == 'global'
 
     tasa_valor, advertencia_tasa = tasa_cambio()
-    resumen_data = dashboard_resumen(
-        desde,
-        hasta,
-        incluir_historial=incluir_historial,
-        modo=modo,
-    )
-    proyeccion_data = proyeccion_flujo_caja_4_semanas()
-    utilidad_data = ServicioUtilidadRetirable.calcular(
-        desde, hasta, incluir_historial=incluir_historial
-    )
-    resumen_ia = resumen_para_ia(
-        desde,
-        hasta,
-        incluir_historial=incluir_historial,
-        resumen=resumen_data,
-        proyeccion=proyeccion_data,
-        utilidad=utilidad_data,
-        recomendaciones=resumen_data.get('recomendaciones'),
-        tasa=tasa_valor,
-        advertencia_tasa=advertencia_tasa,
-    )
-    data = {
-        "resumen_para_ia": resumen_ia,
-        "meta": {
-                "periodo": {
-                    "desde": desde.isoformat() if desde else None,
-                    "hasta": hasta.isoformat() if hasta else None,
-                    "modo": modo,
-                    "descripcion": (
-                        "Historial completo"
-                        if modo == 'global'
-                        else (
-                            f"{desde} al {hasta}"
-                            if desde and hasta
-                            else "Historial completo"
-                        )
-                    ),
-                },
-
-            "corte_financiero": FECHA_CORTE_FINANCIERO.isoformat(),
-            "referencia_corte": REFERENCIA_CORTE_FINANCIERO,
-            "tasa_cambio": float(tasa_valor),
-            "advertencia_tasa": advertencia_tasa,
-            "generado_en": timezone.now().isoformat(),
-        },
-        "dashboard": {
-            "resumen": resumen_data,
-            "produccion": dashboard_produccion(desde, hasta),
-            "clientes": dashboard_clientes(desde, hasta),
-            "fidelidad": dashboard_fidelidad(desde, hasta),
-        },
+    dashboard_data = {
+        'resumen': dashboard_resumen(
+            desde,
+            hasta,
+            incluir_historial=incluir_historial,
+            modo=modo,
+        ),
+        'finanzas': dashboard_finanzas(
+            desde,
+            hasta,
+            incluir_historial=incluir_historial,
+        ),
+        'flujo_caja_proyectado': proyeccion_flujo_caja_4_semanas(
+            desde,
+            hasta,
+            incluir_historial=incluir_historial,
+        ),
+        'produccion': dashboard_produccion(desde, hasta),
+        'clientes': dashboard_clientes(desde, hasta),
+        'fidelidad': dashboard_fidelidad(desde, hasta),
+        'leads': dashboard_leads(desde, hasta),
     }
-    data.update(secciones_rentabilidad_ia(desde, hasta))
+
+    data = {
+        'meta': {
+            'periodo': {
+                'desde': desde.isoformat() if desde else None,
+                'hasta': hasta.isoformat() if hasta else None,
+                'modo': modo,
+                'descripcion': _descripcion_periodo(desde, hasta, modo),
+            },
+            'moneda_base': 'CUP',
+            'corte_financiero': FECHA_CORTE_FINANCIERO.isoformat(),
+            'referencia_corte': REFERENCIA_CORTE_FINANCIERO,
+            'tasa_cambio': float(tasa_valor),
+            'advertencia_tasa': advertencia_tasa,
+            'generado_en': timezone.now().isoformat(),
+        },
+        'explicacion_general': EXPLICACIONES_DASHBOARD_IA['general'],
+        'explicaciones': {
+            clave: valor
+            for clave, valor in EXPLICACIONES_DASHBOARD_IA.items()
+            if clave != 'general'
+        },
+        'dashboard': dashboard_data,
+    }
 
     response = JsonResponse(data, json_dumps_params={'indent': 2, 'ensure_ascii': False})
     filename = (
-        f'data_ia_{desde}_{hasta}.json'
+        f'dashboard_ia_{desde}_{hasta}.json'
         if desde and hasta
-        else 'data_ia_completo.json'
+        else 'dashboard_ia_completo.json'
     )
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response

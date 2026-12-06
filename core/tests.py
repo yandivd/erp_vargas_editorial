@@ -1567,7 +1567,7 @@ class ResumenParaIATests(TestCase):
         self.assertIn('$279,129.00', data['prompt_para_ia'])
         self.assertIn('Fondo operativo minimo', data['prompt_para_ia'])
 
-    def test_exportar_ia_incluye_resumen_primero(self):
+    def test_exportar_ia_solo_datos_del_dashboard(self):
         resumen = self._resumen()
         with patch(
             'core.views.tasa_cambio',
@@ -1576,14 +1576,11 @@ class ResumenParaIATests(TestCase):
             'core.views.dashboard_resumen',
             return_value=resumen,
         ), patch(
+            'core.views.dashboard_finanzas',
+            return_value={'kpis': {}},
+        ), patch(
             'core.views.proyeccion_flujo_caja_4_semanas',
             return_value=self._proyeccion(),
-        ), patch(
-            'core.views.ServicioUtilidadRetirable.calcular',
-            return_value=self._utilidad(),
-        ), patch(
-            'core.views.secciones_rentabilidad_ia',
-            return_value={},
         ), patch(
             'core.views.dashboard_produccion',
             return_value={},
@@ -1593,14 +1590,28 @@ class ResumenParaIATests(TestCase):
         ), patch(
             'core.views.dashboard_fidelidad',
             return_value={},
+        ), patch(
+            'core.views.dashboard_leads',
+            return_value={},
         ):
             response = self.client.get('/exportar-ia/')
 
         self.assertEqual(response.status_code, 200)
         payload = json.loads(response.content)
-        self.assertEqual(list(payload)[0], 'resumen_para_ia')
         self.assertEqual(
-            payload['resumen_para_ia']['fondo_minimo']['fondo_operativo_3_meses_cup'],
-            192429.0,
+            set(payload['dashboard']),
+            {
+                'resumen',
+                'finanzas',
+                'flujo_caja_proyectado',
+                'produccion',
+                'clientes',
+                'fidelidad',
+                'leads',
+            },
         )
         self.assertEqual(payload['dashboard']['resumen'], resumen)
+        self.assertNotIn('resumen_para_ia', payload)
+        self.assertNotIn('fondo_minimo', payload)
+        self.assertIn('explicaciones', payload)
+        self.assertIn('resumen', payload['explicaciones'])
