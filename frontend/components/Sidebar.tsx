@@ -19,6 +19,7 @@ import {
   Ruler,
   Settings,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Truck,
   UserRound,
@@ -59,6 +60,7 @@ const sections: NavSection[] = [
   {
     items: [
       { href: "/", label: "Dashboard", icon: LayoutGrid },
+      { href: "/oficina", label: "Oficina Virtual", icon: Sparkles },
       { href: "/pedidos?en_taller=true", label: "Pedidos (Taller)", icon: BookOpen },
       { href: "/tienda", label: "Tienda", icon: Store },
       { href: "/entregas", label: "Entregas", icon: Truck },

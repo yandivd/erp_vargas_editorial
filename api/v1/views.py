@@ -41,6 +41,7 @@ from core.api import obtener_dashboard_data
 from core.api_utils import payload_paginacion
 from core.busqueda import expresion_busqueda, normalizar_busqueda
 from core.models import Banner, Parametro
+from core.oficina import generar_briefing_oficina, generar_respuesta_oficina
 from core.services import (
     CATEGORIA_VUELTO_CLIENTE,
     Q_NO_EGRESO_OPERATIVO,
@@ -360,6 +361,68 @@ def dashboard(request, tab='resumen'):
         )
 
     return Response({'ok': True, 'data': data})
+
+
+@api_view(['GET'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def oficina_briefing(request):
+    try:
+        agentes = generar_briefing_oficina(
+            request.GET.get('desde', ''),
+            request.GET.get('hasta', ''),
+            request.GET.get('modo', ''),
+        )
+    except ValueError as error:
+        return Response(
+            {'ok': False, 'error': str(error)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except Exception as error:
+        return Response(
+            {'ok': False, 'error': str(error)},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    return Response({'ok': True, 'data': agentes})
+
+
+@api_view(['POST'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def oficina_chat(request):
+    payload = request.data if isinstance(request.data, dict) else {}
+    mensaje = payload.get('mensaje')
+    if not isinstance(mensaje, str) or not mensaje.strip():
+        return Response(
+            {'ok': False, 'error': 'El campo "mensaje" es obligatorio.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    historial = payload.get('historial') or []
+    if not isinstance(historial, list):
+        historial = []
+
+    try:
+        respuesta = generar_respuesta_oficina(
+            mensaje.strip(),
+            historial=historial,
+            desde_str=request.GET.get('desde', ''),
+            hasta_str=request.GET.get('hasta', ''),
+            modo_str=request.GET.get('modo', ''),
+        )
+    except ValueError as error:
+        return Response(
+            {'ok': False, 'error': str(error)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except Exception as error:
+        return Response(
+            {'ok': False, 'error': str(error)},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    return Response({'ok': True, 'data': respuesta})
 
 
 @api_view(['GET'])
