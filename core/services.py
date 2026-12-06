@@ -1,3 +1,4 @@
+import calendar
 import re
 import unicodedata
 from datetime import date, timedelta
@@ -151,6 +152,16 @@ def rango_anual_actual():
     return hoy.replace(month=1, day=1), hoy
 
 
+def rango_mensual_actual():
+    hoy = timezone.localdate()
+    return hoy.replace(day=1), hoy
+
+
+def rango_semanal_actual():
+    hoy = timezone.localdate()
+    return hoy - timedelta(days=hoy.weekday()), hoy
+
+
 def normalizar_periodo(desde_str='', hasta_str='', modo=''):
     desde = parse_fecha(desde_str)
     hasta = parse_fecha(hasta_str)
@@ -164,6 +175,12 @@ def normalizar_periodo(desde_str='', hasta_str='', modo=''):
     modo = str(modo or '').lower()
     if modo == 'global':
         return None, None, 'global'
+    if modo == 'mensual':
+        inicio, fin = rango_mensual_actual()
+        return inicio, fin, 'mensual'
+    if modo == 'semanal':
+        inicio, fin = rango_semanal_actual()
+        return inicio, fin, 'semanal'
     if modo == 'anual' or (not desde and not hasta and modo != 'personalizado'):
         inicio, fin = rango_anual_actual()
         return inicio, fin, 'anual'
@@ -802,7 +819,211 @@ def resumen_monedas(
     return datos
 
 
-def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
+MESES_CORTOS = (
+    'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+    'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+)
+DIAS_CORTOS = ('lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom')
+
+
+def _desplazar_mes(fecha, desplazamiento):
+    total = fecha.year * 12 + (fecha.month - 1) + desplazamiento
+    anio, mes = divmod(total, 12)
+    mes += 1
+    dia = min(fecha.day, calendar.monthrange(anio, mes)[1])
+    return date(anio, mes, dia)
+
+
+def _desplazar_mes_exacto(fecha, desplazamiento):
+    total = fecha.year * 12 + (fecha.month - 1) + desplazamiento
+    anio, mes = divmod(total, 12)
+    mes += 1
+    if fecha.day > calendar.monthrange(anio, mes)[1]:
+        return None
+    return date(anio, mes, fecha.day)
+
+
+def _desplazar_anio(fecha, desplazamiento):
+    try:
+        return fecha.replace(year=fecha.year + desplazamiento)
+    except ValueError:
+        return fecha.replace(year=fecha.year + desplazamiento, day=28)
+
+
+def _fin_de_mes(fecha):
+    return date(
+        fecha.year,
+        fecha.month,
+        calendar.monthrange(fecha.year, fecha.month)[1],
+    )
+
+
+def _buckets_periodo(inicio, fin, granularidad, modo):
+    buckets = []
+    if granularidad == 'dia':
+        actual = inicio
+        while actual <= fin:
+            if modo == 'semanal':
+                etiqueta = f'{DIAS_CORTOS[actual.weekday()]} {actual.day}'
+            elif modo == 'mensual':
+                etiqueta = str(actual.day)
+            else:
+                etiqueta = actual.strftime('%d/%m')
+            buckets.append((actual, actual, etiqueta))
+            actual += timedelta(days=1)
+        return buckets
+
+    if granularidad == 'semana':
+        actual = inicio
+        while actual <= fin:
+            cierre = min(actual + timedelta(days=6), fin)
+            buckets.append((
+                actual,
+                cierre,
+                f'{actual.strftime("%d/%m")}–{cierre.strftime("%d/%m")}',
+            ))
+            actual = cierre + timedelta(days=1)
+        return buckets
+
+    cursor = inicio.replace(day=1)
+    incluir_anio = inicio.year != fin.year
+    while cursor <= fin:
+        cierre_mes = _fin_de_mes(cursor)
+        etiqueta = MESES_CORTOS[cursor.month - 1]
+        if incluir_anio:
+            etiqueta = f'{etiqueta} {cursor.year}'
+        buckets.append((
+            max(cursor, inicio),
+            min(cierre_mes, fin),
+            etiqueta,
+        ))
+        cursor = _desplazar_mes(cursor, 1).replace(day=1)
+    return buckets
+
+
+def pedidos_creados_periodo_data(
+    desde=None, hasta=None, modo='anual', incluir_historial=False
+):
+    hoy = timezone.localdate()
+    modo = str(modo or 'anual').lower()
+
+    if incluir_historial or modo == 'global':
+        fin = hoy
+        inicio = _desplazar_mes(hoy.replace(day=1), -11)
+        granularidad = 'mes'
+        etiqueta_actual = 'Últimos 12 meses'
+        etiqueta_anterior = ''
+        permite_comparar = False
+        modo_efectivo = 'global'
+    else:
+        inicio = desde or hoy.replace(month=1, day=1)
+        fin = hasta or hoy
+        if inicio > fin:
+            inicio, fin = fin, inicio
+        modo_efectivo = (
+            modo if modo in ('anual', 'mensual', 'semanal', 'personalizado')
+            else 'personalizado'
+        )
+        duracion = (fin - inicio).days + 1
+        if modo_efectivo == 'anual':
+            granularidad = 'mes'
+        elif modo_efectivo == 'mensual':
+            granularidad = 'dia'
+        elif modo_efectivo == 'semanal':
+            granularidad = 'dia'
+        elif duracion <= 31:
+            granularidad = 'dia'
+        elif duracion <= 180:
+            granularidad = 'semana'
+        else:
+            granularidad = 'mes'
+
+        etiquetas = {
+            'anual': ('Año actual', 'Año anterior'),
+            'mensual': ('Mes actual', 'Mes anterior'),
+            'semanal': ('Semana actual', 'Semana anterior'),
+            'personalizado': ('Período seleccionado', 'Período anterior'),
+        }
+        etiqueta_actual, etiqueta_anterior = etiquetas[modo_efectivo]
+        permite_comparar = True
+
+    duracion = (fin - inicio).days + 1
+    buckets = _buckets_periodo(inicio, fin, granularidad, modo_efectivo)
+    puntos = []
+    for bucket_inicio, bucket_fin, etiqueta in buckets:
+        if not permite_comparar:
+            anterior_inicio = anterior_fin = None
+        elif modo_efectivo == 'anual':
+            anterior_inicio = _desplazar_anio(bucket_inicio, -1)
+            anterior_fin = _desplazar_anio(bucket_fin, -1)
+        elif modo_efectivo == 'mensual':
+            anterior_inicio = _desplazar_mes_exacto(bucket_inicio, -1)
+            anterior_fin = _desplazar_mes_exacto(bucket_fin, -1)
+        elif modo_efectivo == 'semanal':
+            anterior_inicio = bucket_inicio - timedelta(days=7)
+            anterior_fin = bucket_fin - timedelta(days=7)
+        else:
+            anterior_inicio = bucket_inicio - timedelta(days=duracion)
+            anterior_fin = bucket_fin - timedelta(days=duracion)
+        puntos.append({
+            'etiqueta': etiqueta,
+            'desde': bucket_inicio.isoformat(),
+            'hasta': bucket_fin.isoformat(),
+            'actual': 0,
+            'anterior': 0,
+            '_anterior_desde': anterior_inicio,
+            '_anterior_hasta': anterior_fin,
+        })
+
+    fechas_consulta = [inicio, fin]
+    if permite_comparar:
+        fechas_consulta.extend([
+            punto['_anterior_desde'] for punto in puntos
+            if punto['_anterior_desde']
+        ])
+        fechas_consulta.extend([
+            punto['_anterior_hasta'] for punto in puntos
+            if punto['_anterior_hasta']
+        ])
+
+    fechas_pedidos = Pedido.objects.filter(
+        fecha_pedido__date__gte=min(fechas_consulta),
+        fecha_pedido__date__lte=max(fechas_consulta),
+    ).values_list('fecha_pedido', flat=True)
+
+    for fecha_pedido in fechas_pedidos:
+        dia = timezone.localtime(fecha_pedido).date()
+        for punto in puntos:
+            if punto['desde'] <= dia.isoformat() <= punto['hasta']:
+                punto['actual'] += 1
+                break
+        if permite_comparar:
+            for punto in puntos:
+                anterior_inicio = punto['_anterior_desde']
+                anterior_fin = punto['_anterior_hasta']
+                if (
+                    anterior_inicio
+                    and anterior_fin
+                    and anterior_inicio <= dia <= anterior_fin
+                ):
+                    punto['anterior'] += 1
+                    break
+
+    for punto in puntos:
+        punto.pop('_anterior_desde', None)
+        punto.pop('_anterior_hasta', None)
+
+    return {
+        'modo': modo_efectivo,
+        'granularidad': granularidad,
+        'etiqueta_actual': etiqueta_actual,
+        'etiqueta_anterior': etiqueta_anterior,
+        'permite_comparar': permite_comparar,
+        'puntos': puntos,
+    }
+
+
+def dashboard_resumen(desde=None, hasta=None, incluir_historial=False, modo='anual'):
     hoy = timezone.localdate()
     tasa, advertencia = tasa_cambio()
     parametros = _parametros_para_costeador()
@@ -2245,6 +2466,12 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False):
         'detalle_gastos_operativos': detalle_gastos_operativos,
         'pedidos_creados_por_mes': pedidos_creados_por_mes_data,
         'pedidos_creados_anios': anios_grafico,
+        'pedidos_creados_periodo': pedidos_creados_periodo_data(
+            desde,
+            hasta,
+            modo=modo,
+            incluir_historial=incluir_historial,
+        ),
         'gasto_caja_vs_gasto_libros': gasto_caja_vs_gasto_libros,
         'ingresos_vs_gastos': ingresos_vs_gastos_data,
         'flujo_dinero_real': flujo_dinero_real_data,

@@ -685,6 +685,28 @@ class DashboardPeriodoTests(TestCase):
         self.assertEqual(hasta, date(2027, 1, 5))
         self.assertEqual(modo, 'anual')
 
+    def test_mes_actual_empieza_el_dia_uno(self):
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=date(2027, 1, 5),
+        ):
+            desde, hasta, modo = normalizar_periodo(modo='mensual')
+
+        self.assertEqual(desde, date(2027, 1, 1))
+        self.assertEqual(hasta, date(2027, 1, 5))
+        self.assertEqual(modo, 'mensual')
+
+    def test_semana_actual_empieza_el_lunes(self):
+        with patch(
+            'core.services.timezone.localdate',
+            return_value=date(2027, 1, 7),
+        ):
+            desde, hasta, modo = normalizar_periodo(modo='semanal')
+
+        self.assertEqual(desde, date(2027, 1, 4))
+        self.assertEqual(hasta, date(2027, 1, 7))
+        self.assertEqual(modo, 'semanal')
+
     def test_meta_api_anual_por_defecto(self):
         hoy = timezone.localdate()
         meta = obtener_dashboard_data('resumen')['meta']

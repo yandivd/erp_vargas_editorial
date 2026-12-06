@@ -20,7 +20,7 @@ from .services import (
 )
 
 
-DASHBOARD_CACHE_VERSION = 40
+DASHBOARD_CACHE_VERSION = 41
 DASHBOARD_CACHE_TTL = 300
 
 
@@ -51,7 +51,10 @@ def _calcular_dashboard_data(tab, desde, hasta, modo):
     incluir_historial = modo == 'global'
     if tab == 'resumen':
         data = dashboard_resumen(
-            desde, hasta, incluir_historial=incluir_historial
+            desde,
+            hasta,
+            incluir_historial=incluir_historial,
+            modo=modo,
         )
     elif tab == 'finanzas':
         data = dashboard_finanzas(

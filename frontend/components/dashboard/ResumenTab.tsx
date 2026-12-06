@@ -8,7 +8,7 @@ import GastoCajaVsGastoLibrosCard from "./GastoCajaVsGastoLibrosCard";
 import RecomendacionesFinancierasCard from "./RecomendacionesFinancierasCard";
 import {
   IngresosReconocidosChart,
-  PedidosCreadosPorMesChart,
+  PedidosCreadosPeriodoChart,
 } from "./charts";
 import MapaClientesDynamic from "./MapaClientesDynamic";
 import DetalleModal from "./DetalleModal";
@@ -37,7 +37,7 @@ const formatoFecha = (valor: string) => {
 };
 
 export default function ResumenTab({ data }: { data: DashboardResumen }) {
-  const [compararAnios, setCompararAnios] = useState(false);
+  const [compararPedidos, setCompararPedidos] = useState(false);
   const [detalleAbierto, setDetalleAbierto] = useState<DetalleAbierto>(null);
   const [periodoIngresos, setPeriodoIngresos] =
     useState<PeriodoIngresos>("mensual");
@@ -161,26 +161,30 @@ export default function ResumenTab({ data }: { data: DashboardResumen }) {
       </SectionCard>
 
       <SectionCard
-        title="Pedidos creados por mes"
+        title="Pedidos creados"
         icon={<BarChart3 className="h-5 w-5 text-brand" aria-hidden="true" />}
       >
-        <div className="mb-2 flex justify-end">
-          <button
-            type="button"
-            onClick={() => setCompararAnios((actual) => !actual)}
-            aria-pressed={compararAnios}
-            className="cursor-pointer rounded-full border border-line bg-app px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-brand hover:text-brand"
-          >
-            {compararAnios
-              ? "Ocultar años anteriores"
-              : "Comparar años anteriores"}
-          </button>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-muted">
+            {data.pedidos_creados_periodo.etiqueta_actual}
+          </span>
+          {data.pedidos_creados_periodo.permite_comparar ? (
+            <button
+              type="button"
+              onClick={() => setCompararPedidos((actual) => !actual)}
+              aria-pressed={compararPedidos}
+              className="cursor-pointer rounded-full border border-line bg-app px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-brand hover:text-brand"
+            >
+              {compararPedidos
+                ? `Ocultar ${data.pedidos_creados_periodo.etiqueta_anterior}`
+                : `Comparar con ${data.pedidos_creados_periodo.etiqueta_anterior}`}
+            </button>
+          ) : null}
         </div>
         <div className="h-[320px]">
-          <PedidosCreadosPorMesChart
-            data={data.pedidos_creados_por_mes}
-            anios={data.pedidos_creados_anios}
-            compararAnteriores={compararAnios}
+          <PedidosCreadosPeriodoChart
+            data={data.pedidos_creados_periodo}
+            compararAnterior={compararPedidos}
           />
         </div>
       </SectionCard>

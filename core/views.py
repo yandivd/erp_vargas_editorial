@@ -422,7 +422,10 @@ def exportar_datos_ia(request):
 
     tasa_valor, advertencia_tasa = tasa_cambio()
     resumen_data = dashboard_resumen(
-        desde, hasta, incluir_historial=incluir_historial
+        desde,
+        hasta,
+        incluir_historial=incluir_historial,
+        modo=modo,
     )
     proyeccion_data = proyeccion_flujo_caja_4_semanas()
     utilidad_data = ServicioUtilidadRetirable.calcular(

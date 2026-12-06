@@ -1,5 +1,6 @@
 import DashboardTabsClient from "@/components/dashboard/DashboardTabsClient";
 import { isDashboardTab, type DashboardPeriodMode } from "@/lib/dashboard";
+import { rangoPeriodoActual } from "@/lib/periodo";
 
 export const dynamic = "force-dynamic";
 
@@ -12,18 +13,6 @@ type PageProps = {
   }>;
 };
 
-function fechaLocal(): string {
-  const partes = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Havana",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const valor = (tipo: string) =>
-    partes.find((parte) => parte.type === tipo)?.value ?? "";
-  return `${valor("year")}-${valor("month")}-${valor("day")}`;
-}
-
 function resolverPeriodo(params: {
   desde?: string;
   hasta?: string;
@@ -34,9 +23,17 @@ function resolverPeriodo(params: {
   }
 
   if (
-    params.modo === "personalizado" ||
-    ((params.desde || params.hasta) && params.modo !== "anual")
+    params.modo === "anual" ||
+    params.modo === "mensual" ||
+    params.modo === "semanal"
   ) {
+    return {
+      ...rangoPeriodoActual(params.modo),
+      modo: params.modo,
+    };
+  }
+
+  if (params.modo === "personalizado" || params.desde || params.hasta) {
     let desde = params.desde ?? "";
     let hasta = params.hasta ?? "";
     if (desde && !hasta) {
@@ -47,8 +44,7 @@ function resolverPeriodo(params: {
     return { desde, hasta, modo: "personalizado" };
   }
 
-  const hoy = fechaLocal();
-  return { desde: `${hoy.slice(0, 4)}-01-01`, hasta: hoy, modo: "anual" };
+  return { ...rangoPeriodoActual("anual"), modo: "anual" };
 }
 
 export default async function DashboardPage({ searchParams }: PageProps) {

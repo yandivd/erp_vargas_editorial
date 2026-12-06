@@ -25,6 +25,7 @@ import {
   type DashboardTab,
 } from "@/lib/dashboard";
 import { formatDate, periodLabel } from "@/lib/format";
+import { fechaHoyHavana, rangoPeriodoActual } from "@/lib/periodo";
 
 const tabIcons: Record<DashboardTab, LucideIcon> = {
   resumen: TrendingUp,
@@ -64,18 +65,6 @@ function tabHref(
   return `/?tab=${tab}&${filter}`;
 }
 
-function fechaHoyHavana(): string {
-  const partes = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Havana",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const valor = (tipo: string) =>
-    partes.find((parte) => parte.type === tipo)?.value ?? "";
-  return `${valor("year")}-${valor("month")}-${valor("day")}`;
-}
-
 type DashboardFilters = {
   desde: string;
   hasta: string;
@@ -106,11 +95,13 @@ export default function DashboardHeader({
   const exportHref = `/api/bff/exportar-ia?${filterQuery}`;
 
   const aplicarModo = (nuevoModo: DashboardPeriodMode) => {
-    if (nuevoModo === "anual") {
-      const hoy = fechaHoyHavana();
+    if (
+      nuevoModo === "anual" ||
+      nuevoModo === "mensual" ||
+      nuevoModo === "semanal"
+    ) {
       onFiltersChange?.({
-        desde: `${hoy.slice(0, 4)}-01-01`,
-        hasta: hoy,
+        ...rangoPeriodoActual(nuevoModo),
         modo: nuevoModo,
       });
       return;
@@ -182,6 +173,8 @@ export default function DashboardHeader({
                 className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
               >
                 <option value="anual">Año actual</option>
+                <option value="mensual">Mes actual</option>
+                <option value="semanal">Semana actual</option>
                 <option value="personalizado">Personalizado</option>
                 <option value="global">Global</option>
               </select>
@@ -276,8 +269,12 @@ export default function DashboardHeader({
           {modo === "global"
             ? "Global incluye el historial anterior al corte."
             : modo === "anual"
-              ? "El filtro anual aplica a todos los KPIs."
-              : "El rango elegido aplica a todos los KPIs. Marca una fecha en Desde para filtrar solo ese día."}
+              ? "El año actual aplica a todos los KPIs."
+              : modo === "mensual"
+                ? "El mes actual aplica a todos los KPIs."
+                : modo === "semanal"
+                  ? "La semana actual (lunes a hoy) aplica a todos los KPIs."
+                  : "El rango elegido aplica a todos los KPIs. Marca una fecha en Desde para filtrar solo ese día."}
         </span>
       </div>
 

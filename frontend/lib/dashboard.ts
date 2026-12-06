@@ -7,7 +7,12 @@ export type DashboardTab =
   | "fidelidad"
   | "leads";
 
-export type DashboardPeriodMode = "anual" | "personalizado" | "global";
+export type DashboardPeriodMode =
+  | "anual"
+  | "mensual"
+  | "semanal"
+  | "personalizado"
+  | "global";
 
 export type DashboardMeta = {
   desde: string;
@@ -177,6 +182,23 @@ export type PedidosCreadosMes = {
   [anio: string]: string | number;
 };
 
+export type PedidosCreadosPeriodoPunto = {
+  etiqueta: string;
+  desde: string;
+  hasta: string;
+  actual: number;
+  anterior: number;
+};
+
+export type PedidosCreadosPeriodo = {
+  modo: DashboardPeriodMode;
+  granularidad: "dia" | "semana" | "mes";
+  etiqueta_actual: string;
+  etiqueta_anterior: string;
+  permite_comparar: boolean;
+  puntos: PedidosCreadosPeriodoPunto[];
+};
+
 export type ProyeccionMes = {
   mes: string;
   ingresos: number;
@@ -307,6 +329,7 @@ export type DashboardResumen = {
   detalle_gastos_operativos: DetalleGastoOperativo[];
   pedidos_creados_por_mes: PedidosCreadosMes[];
   pedidos_creados_anios: number[];
+  pedidos_creados_periodo: PedidosCreadosPeriodo;
   gasto_caja_vs_gasto_libros: GastoCajaVsGastoLibros;
   ingresos_vs_gastos: IngresoGastoMes[];
   flujo_dinero_real: FlujoDineroMes[];

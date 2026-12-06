@@ -63,6 +63,14 @@ export function periodLabel(meta?: DashboardMeta): string {
     return `Año ${meta.desde.slice(0, 4)} hasta ${hasta}`;
   }
 
+  if (meta?.modo === "mensual" && desde && hasta) {
+    return `Mes actual: ${desde} al ${hasta}`;
+  }
+
+  if (meta?.modo === "semanal" && desde && hasta) {
+    return `Semana actual: ${desde} al ${hasta}`;
+  }
+
   if (desde && hasta) {
     return `Del ${desde} al ${hasta}`;
   }

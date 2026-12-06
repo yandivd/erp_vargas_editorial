@@ -32,6 +32,7 @@ import type {
   IngresoGastoMes,
   MapaCalorDia,
   PedidosCreadosMes,
+  PedidosCreadosPeriodo,
   PedidosMesSerie,
   ProyeccionMes,
   PuntoIngresoReconocido,
@@ -446,6 +447,55 @@ export function PedidosCreadosPorMesChart({
             radius={[3, 3, 0, 0]}
           />
         ))}
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+export function PedidosCreadosPeriodoChart({
+  data,
+  compararAnterior = false,
+}: {
+  data: PedidosCreadosPeriodo;
+  compararAnterior?: boolean;
+}) {
+  if (!data.puntos.length) {
+    return <EmptyChart message="Sin pedidos creados en el período seleccionado" />;
+  }
+
+  const mostrarAnterior = compararAnterior && data.permite_comparar;
+
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart
+        data={data.puntos}
+        margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
+      >
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+        <XAxis
+          dataKey="etiqueta"
+          tick={axisTick}
+          interval={
+            data.granularidad === "dia" && data.puntos.length > 10 ? 1 : 0
+          }
+        />
+        <YAxis tick={axisTick} width={40} allowDecimals={false} />
+        <Tooltip />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        <Bar
+          dataKey="actual"
+          name={data.etiqueta_actual}
+          fill="#3b82f6"
+          radius={[3, 3, 0, 0]}
+        />
+        {mostrarAnterior ? (
+          <Bar
+            dataKey="anterior"
+            name={data.etiqueta_anterior}
+            fill="#94a3b8"
+            radius={[3, 3, 0, 0]}
+          />
+        ) : null}
       </BarChart>
     </ResponsiveContainer>
   );
