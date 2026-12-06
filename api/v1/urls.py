@@ -44,6 +44,8 @@ urlpatterns = [
     ),
     path('tarjeta/qr/', views.tarjeta_qr, name='tarjeta_qr'),
     path('exportar-ia/', core_views.exportar_datos_ia, name='exportar_datos_ia'),
+    path('oficina/briefing/', views.oficina_briefing, name='oficina_briefing'),
+    path('oficina/chat/', views.oficina_chat, name='oficina_chat'),
     path('dashboard/', views.dashboard, name='dashboard'),
     path('dashboard/resumen/', views.dashboard, {'tab': 'resumen'}, name='dashboard_resumen'),
     path('dashboard/finanzas/', views.dashboard, {'tab': 'finanzas'}, name='dashboard_finanzas'),

@@ -16,6 +16,11 @@ from clientes.services import ServicioFidelidad
 from core.api import obtener_dashboard_data
 from core.busqueda import expresion_busqueda, normalizar_busqueda
 from core.models import Banner, Parametro
+from core.oficina import (
+    ErrorOficina,
+    generar_briefing_oficina,
+    generar_respuesta_oficina,
+)
 from core.services import (
     dashboard_clientes,
     dashboard_fidelidad,
@@ -1615,3 +1620,205 @@ class ResumenParaIATests(TestCase):
         self.assertNotIn('fondo_minimo', payload)
         self.assertIn('explicaciones', payload)
         self.assertIn('resumen', payload['explicaciones'])
+
+
+class OficinaBriefingTests(TestCase):
+    def _datos(self):
+        return {
+            'resumen': {
+                'kpis': {
+                    'saldo_caja_cup': 100000.0,
+                    'total_disponible_cup': 120000.0,
+                    'utilidades_operativas': 30000.0,
+                    'margen_operativo': 25.0,
+                    'gastos_operativos': 90000.0,
+                    'deuda_clientes': 5000.0,
+                    'dinero_proyectado': 115000.0,
+                    'total_pedidos': 40,
+                    'clientes_unicos': 20,
+                    'ingresos_operativos': 120000.0,
+                    'ventas_operativas': 110000.0,
+                },
+            },
+            'finanzas': {
+                'kpis': {
+                    'total_ingresos': 80000.0,
+                    'total_gastos': 60000.0,
+                    'utilidades': 20000.0,
+                    'pendientes_por_cobrar': 5000.0,
+                    'pasivos': 12000.0,
+                    'liquidez_estado': 'perfecta',
+                    'liquidez_mensaje': 'Todo en orden.',
+                },
+            },
+            'flujo': {
+                'kpis': {
+                    'saldo_inicial_cup': 100000.0,
+                    'saldo_final_cup': 95000.0,
+                    'saldo_minimo_cup': 90000.0,
+                    'entradas_4_semanas_cup': 50000.0,
+                    'salidas_4_semanas_cup': 55000.0,
+                    'flujo_neto_4_semanas_cup': -5000.0,
+                    'riesgo_liquidez': False,
+                    'semana_riesgo': None,
+                    'materiales_4_semanas_cup': 10000.0,
+                },
+            },
+            'produccion': {
+                'kpis': {
+                    'pedidos_estancados': 2,
+                    'lead_time_dias': 8.5,
+                    'capacidad_semanal': 30.0,
+                },
+                'tiempos_por_estado': [],
+                'pedidos_estancados_data': [
+                    {
+                        'referencia': '#1',
+                        'estado': 'Pendiente a Carátula',
+                        'dias': 12,
+                    },
+                ],
+                'materiales_criticos': [
+                    {
+                        'material': 'Tinta',
+                        'faltante': 4,
+                        'unidad': 'pomo',
+                        'estado': 'ALERTA',
+                    },
+                ],
+            },
+            'clientes': {
+                'kpis': {
+                    'clientes_en_riesgo': 1,
+                    'clientes_vip': 3,
+                },
+                'clientes_vip_lista': [],
+                'clientes_riesgo_lista': [
+                    {'nombre': 'Ana', 'dias_sin_comprar': 60},
+                ],
+            },
+            'fidelidad': {
+                'kpis': {
+                    'clientes_con_bono': 2,
+                    'bono_pendiente_total': 500.0,
+                },
+                'clientes_riesgo_lista': [],
+                'bonos_pendientes_lista': [],
+            },
+        }
+
+    def test_genera_cuatro_agentes_con_prioridad(self):
+        def respuesta(_, user_prompt):
+            if 'agente CFO' in user_prompt:
+                return json.dumps({'mensaje': 'Caja sana.', 'prioridad': 'baja'})
+            if 'agente COO' in user_prompt:
+                return json.dumps({'mensaje': 'Cuello de botella.', 'prioridad': 'alta'})
+            if 'agente CMO' in user_prompt:
+                return json.dumps({'mensaje': 'Campana de recuperacion.', 'prioridad': 'media'})
+            return '```json\n{"mensaje": "Vision general.", "prioridad": "alta"}\n```'
+
+        with patch('core.oficina._recopilar_datos', return_value=self._datos()), \
+                patch('core.oficina._llamar_openrouter', side_effect=respuesta):
+            agentes = generar_briefing_oficina()
+
+        self.assertEqual([a['rol'] for a in agentes], ['CFO', 'COO', 'CMO', 'CEO'])
+        self.assertEqual(agentes[0]['mensaje'], 'Caja sana.')
+        self.assertEqual(agentes[1]['prioridad'], 'alta')
+        self.assertEqual(agentes[3]['mensaje'], 'Vision general.')
+
+    def test_usa_fallback_si_openrouter_falla(self):
+        with patch('core.oficina._recopilar_datos', return_value=self._datos()), \
+                patch(
+                    'core.oficina._llamar_openrouter',
+                    side_effect=ErrorOficina('sin ia'),
+                ):
+            agentes = generar_briefing_oficina()
+
+        self.assertEqual(len(agentes), 4)
+        for agente in agentes:
+            self.assertTrue(agente['mensaje'].startswith('Analisis automatico:'))
+            self.assertIn(agente['prioridad'], ('alta', 'media', 'baja'))
+
+    def test_endpoint_oficina_devuelve_lista(self):
+        usuario = get_user_model().objects.create_user(
+            username='oficina', password='clave'
+        )
+        cliente = APIClient()
+        cliente.force_authenticate(user=usuario)
+        agentes = [
+            {'rol': 'CFO', 'mensaje': 'ok', 'prioridad': 'baja'},
+        ]
+        with patch(
+            'api.v1.views.generar_briefing_oficina', return_value=agentes
+        ):
+            response = cliente.get('/api/v1/oficina/briefing/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['ok'])
+        self.assertEqual(response.data['data'], agentes)
+
+    def test_chat_enruta_la_pregunta_al_agente_correcto(self):
+        capturado = {}
+
+        def respuesta(system_prompt, user_prompt):
+            capturado['system'] = system_prompt
+            capturado['user'] = user_prompt
+            return 'Puedes retirar 91302 CUP.'
+
+        with patch('core.oficina._recopilar_datos', return_value=self._datos()), \
+                patch('core.oficina._llamar_openrouter', side_effect=respuesta):
+            salida = generar_respuesta_oficina(
+                '¿Cuanto dinero puedo retirar sin afectar la operacion?'
+            )
+
+        self.assertEqual(salida['rol'], 'CFO')
+        self.assertEqual(salida['mensaje'], 'Puedes retirar 91302 CUP.')
+        self.assertIn('CFO', capturado['system'])
+        self.assertIn('retirar', capturado['user'])
+
+    def test_chat_enruta_operaciones_y_marketing(self):
+        def rol_para(pregunta):
+            with patch(
+                'core.oficina._recopilar_datos', return_value=self._datos()
+            ), patch(
+                'core.oficina._llamar_openrouter', return_value='ok'
+            ):
+                return generar_respuesta_oficina(pregunta)['rol']
+
+        self.assertEqual(
+            rol_para('¿Que pedidos estan estancados en el taller?'), 'COO'
+        )
+        self.assertEqual(
+            rol_para('¿A que clientes VIP debo llamar?'), 'CMO'
+        )
+        self.assertEqual(rol_para('¿Como va el negocio?'), 'CEO')
+
+    def test_endpoint_chat_valida_mensaje_vacio(self):
+        usuario = get_user_model().objects.create_user(
+            username='chat', password='clave'
+        )
+        cliente = APIClient()
+        cliente.force_authenticate(user=usuario)
+
+        response = cliente.post('/api/v1/oficina/chat/', {}, format='json')
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_endpoint_chat_devuelve_respuesta(self):
+        usuario = get_user_model().objects.create_user(
+            username='chat2', password='clave'
+        )
+        cliente = APIClient()
+        cliente.force_authenticate(user=usuario)
+        salida = {'rol': 'CFO', 'mensaje': 'Respuesta de prueba'}
+        with patch(
+            'api.v1.views.generar_respuesta_oficina', return_value=salida
+        ):
+            response = cliente.post(
+                '/api/v1/oficina/chat/',
+                {'mensaje': '¿Cuanto puedo retirar?'},
+                format='json',
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['data'], salida)

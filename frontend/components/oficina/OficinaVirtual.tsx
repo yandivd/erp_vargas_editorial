@@ -1,0 +1,221 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import type { OficinaAgente, OficinaPrioridad } from "@/lib/oficina";
+import { AGENTES, ORDEN, PRIORIDADES } from "./agentes";
+import ChatOficina from "./ChatOficina";
+
+function TarjetaAgente({
+  agente,
+  destacado = false,
+}: {
+  agente: OficinaAgente;
+  destacado?: boolean;
+}) {
+  const config = AGENTES[agente.rol] ?? AGENTES.CEO;
+  const prioridad =
+    PRIORIDADES[agente.prioridad as OficinaPrioridad] ?? PRIORIDADES.media;
+  const Icono = config.icon;
+  const IconoPrioridad = prioridad.icon;
+
+  return (
+    <article
+      className={`relative overflow-hidden rounded-2xl border p-6 shadow-[0_18px_45px_-30px_rgba(15,23,42,0.55)] ${prioridad.card} ${
+        destacado ? "lg:col-span-3" : ""
+      }`}
+    >
+      <span
+        className={`absolute inset-x-0 top-0 h-1 ${prioridad.bar}`}
+        aria-hidden="true"
+      />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${config.accent} text-white shadow-lg`}
+          >
+            <Icono className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-[0.7rem] font-bold uppercase tracking-[0.18em] text-muted">
+              {agente.rol}
+            </p>
+            <h2 className="text-lg font-bold text-ink">{config.area}</h2>
+          </div>
+        </div>
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${prioridad.badge}`}
+        >
+          <IconoPrioridad className="h-3.5 w-3.5" aria-hidden="true" />
+          {prioridad.etiqueta}
+        </span>
+      </div>
+
+      <p
+        className={`mt-5 whitespace-pre-line leading-relaxed text-slate-700 ${
+          destacado ? "text-base md:text-lg" : "text-sm"
+        }`}
+      >
+        {agente.mensaje}
+      </p>
+
+      {destacado ? (
+        <p className="mt-4 text-xs text-muted">{config.descripcion}</p>
+      ) : null}
+    </article>
+  );
+}
+
+function TarjetaEsqueleto({ destacado = false }: { destacado?: boolean }) {
+  return (
+    <div
+      className={`animate-pulse rounded-2xl border border-line bg-white p-6 ${
+        destacado ? "lg:col-span-3" : ""
+      }`}
+    >
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="h-12 w-12 rounded-2xl bg-gray-200" />
+          <div className="space-y-2">
+            <div className="h-3 w-16 rounded bg-gray-200" />
+            <div className="h-4 w-40 rounded bg-gray-200" />
+          </div>
+        </div>
+        <div className="h-6 w-24 rounded-full bg-gray-200" />
+      </div>
+      <div className="mt-5 space-y-2">
+        <div className="h-3 w-full rounded bg-gray-200" />
+        <div className="h-3 w-11/12 rounded bg-gray-200" />
+        <div className="h-3 w-9/12 rounded bg-gray-200" />
+      </div>
+    </div>
+  );
+}
+
+export default function OficinaVirtual() {
+  const [agentes, setAgentes] = useState<OficinaAgente[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actualizado, setActualizado] = useState<string | null>(null);
+  const cargaInicial = useRef(false);
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    setError(null);
+
+    try {
+      const data = await apiFetch<OficinaAgente[]>("oficina/briefing/");
+      const lista = Array.isArray(data) ? data : [];
+      setAgentes(
+        [...lista].sort(
+          (a, b) => ORDEN.indexOf(a.rol) - ORDEN.indexOf(b.rol),
+        ),
+      );
+      setActualizado(
+        new Intl.DateTimeFormat("es-CU", {
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(new Date()),
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "No se pudo generar el briefing ejecutivo.",
+      );
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (cargaInicial.current) {
+      return;
+    }
+    cargaInicial.current = true;
+    void cargar();
+  }, [cargar]);
+
+  const mostrarEsqueletos = cargando && agentes.length === 0;
+
+  return (
+    <div className="mx-auto max-w-6xl">
+      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-brand to-brand-dark text-white shadow-lg">
+              <Sparkles className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <h1 className="text-2xl font-bold text-ink md:text-3xl">
+              Oficina Virtual
+            </h1>
+          </div>
+          <p className="mt-3 max-w-2xl text-sm text-muted">
+            Tus cuatro directores de IA analizan los datos del ERP y te
+            entregan un briefing ejecutivo con alertas y recomendaciones
+            personalizadas.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {actualizado ? (
+            <span className="text-xs text-muted">
+              Actualizado {actualizado}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void cargar()}
+            disabled={cargando}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-brand to-brand-dark px-4 py-2.5 text-sm font-semibold text-white shadow-md transition hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-70"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${cargando ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            {cargando ? "Analizando..." : "Actualizar Briefing"}
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <div>
+            <strong>No se pudo actualizar el briefing.</strong>
+            <div>{error}</div>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {mostrarEsqueletos ? (
+          <>
+            <TarjetaEsqueleto destacado />
+            <TarjetaEsqueleto />
+            <TarjetaEsqueleto />
+            <TarjetaEsqueleto />
+          </>
+        ) : (
+          agentes.map((agente) => (
+            <TarjetaAgente
+              key={agente.rol}
+              agente={agente}
+              destacado={agente.rol === "CEO"}
+            />
+          ))
+        )}
+      </div>
+
+      {!cargando && !error && agentes.length === 0 ? (
+        <p className="mt-6 rounded-xl border border-line bg-white px-4 py-6 text-center text-sm text-muted">
+          No hay briefings disponibles. Pulsa «Actualizar Briefing» para
+          intentarlo de nuevo.
+        </p>
+      ) : null}
+
+      <ChatOficina />
+    </div>
+  );
+}
