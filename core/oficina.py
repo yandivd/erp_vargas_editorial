@@ -187,6 +187,18 @@ def _datos_cfo(datos):
                 resumen.get('costo_produccion_operativo')
                 or finanzas.get('costo_produccion_operativo')
             ),
+            'costo_produccion_estimado_entregados': resumen.get(
+                'costo_produccion_estimado_entregados'
+            ),
+            'costo_consumo_inventario_periodo': resumen.get(
+                'costo_consumo_inventario_periodo'
+            ),
+            'criterio_costo_produccion': (
+                'El costo real de inventario se asigna por pedido. Los '
+                'envases de consumo masivo se reparten entre los pedidos del '
+                'rango; nunca se atribuyen completos a un solo pedido. El '
+                'costo estimado por pedido sale del costeador.'
+            ),
             'margen': resumen.get('margen'),
             'margen_operativo': (
                 resumen.get('margen_operativo')
@@ -673,6 +685,13 @@ CHAT_SYSTEM_PROMPTS = {
         'Cuando respondas sobre precio de venta, costo de producción, '
         'márgenes o rentabilidad, usa el bloque "rentabilidad" de los datos '
         '(precio_venta, costo_produccion y margen) y no inventes cifras. '
+        'No atribuyas el costo de un envase de consumo masivo a un solo '
+        'pedido: se reparte entre los pedidos del rango. '
+        '"costo_produccion_estimado_entregados" es el total estimado de los '
+        'pedidos entregados, no el costo de un pedido individual. Si '
+        'preguntan por un pedido concreto, usa el detalle de ese pedido y '
+        'aclara que es una estimación del costeador; no repartas el total '
+        'agregado entre pedidos. '
         'Si te pregunta cuanto puede retirar, usa el campo "utilidad_retirable" '
         'de los datos y explica las obligaciones y el colchon de seguridad. '
         'Habla en espanol, en segunda persona, en texto plano (sin markdown, '

@@ -577,7 +577,15 @@ EXPLICACIONES_DASHBOARD_IA = {
                 'Ingresos operativos menos gastos operativos.'
             ),
             'costo_produccion_operativo': (
-                'Costo real de produccion de los pedidos entregados.'
+                'Costo real de inventario asignado a los pedidos entregados, '
+                'incluyendo el reparto de envases de consumo por rango.'
+            ),
+            'costo_produccion_estimado_entregados': (
+                'Costo estimado de produccion de los pedidos entregados '
+                'calculado con el costeador.'
+            ),
+            'costo_consumo_inventario_periodo': (
+                'Consumo total de inventario registrado en el periodo.'
             ),
             'gastos_operativos_generales': (
                 'Gastos fijos y generales del periodo.'

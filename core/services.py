@@ -310,6 +310,92 @@ def consumos_inventario(desde=None, hasta=None, material_id=None, incluir_histor
     return qs
 
 
+def _referencia_pedido_rango(pedido):
+    if pedido is None:
+        return '—'
+    return f'#{pedido.referencia_externa or pedido.id}'
+
+
+def _peso_consumo_rango(pedido):
+    paginas = Decimal(str(getattr(pedido, 'paginas', 0) or 0))
+    cantidad = Decimal(str(getattr(pedido, 'cantidad', 0) or 0))
+    peso = paginas * cantidad
+    return peso if peso > 0 else Decimal('1')
+
+
+def _pedidos_rango_consumo(pedido_desde_id, pedido_hasta_id):
+    if pedido_desde_id is None or pedido_hasta_id is None:
+        return []
+    if pedido_hasta_id < pedido_desde_id:
+        return []
+    return list(
+        Pedido.objects.filter(
+            id__gte=pedido_desde_id,
+            id__lte=pedido_hasta_id,
+        )
+        .exclude(estado__nombre__in=['Cancelado', 'Borrador'])
+        .select_related('libro', 'cliente', 'estado')
+        .order_by('id')
+    )
+
+
+def asignaciones_consumo_rango(ids_pedidos=None):
+    """Asigna el costo de envases de consumo masivo a los pedidos del rango.
+
+    El peso de cada pedido es páginas × cantidad. Solo se incluyen rangos
+    cerrados; el rango abierto se reconoce como consumo del período sin
+    imputarlo a un pedido individual.
+    """
+    ids_pedidos = {int(pk) for pk in (ids_pedidos or []) if pk is not None}
+    if not ids_pedidos:
+        return []
+
+    movimientos = (
+        MovimientoInventario.objects.filter(
+            tipo='SALIDA',
+            es_consumo_rango=True,
+            pedido_id__isnull=False,
+            pedido_hasta_id__isnull=False,
+        )
+        .select_related('material', 'pedido', 'pedido_hasta')
+        .order_by('fecha', 'id')
+    )
+
+    cache_pedidos = {}
+    asignaciones = []
+    for movimiento in movimientos:
+        clave = (movimiento.pedido_id, movimiento.pedido_hasta_id)
+        pedidos_rango = cache_pedidos.get(clave)
+        if pedidos_rango is None:
+            pedidos_rango = _pedidos_rango_consumo(*clave)
+            cache_pedidos[clave] = pedidos_rango
+        if not pedidos_rango:
+            continue
+
+        pesos = {
+            pedido.id: _peso_consumo_rango(pedido)
+            for pedido in pedidos_rango
+        }
+        peso_total = sum(pesos.values(), Decimal('0'))
+        if peso_total <= 0:
+            continue
+
+        costo = Decimal(str(movimiento.costo_total or 0))
+        if costo <= 0:
+            continue
+
+        for pedido in pedidos_rango:
+            if pedido.id not in ids_pedidos:
+                continue
+            asignaciones.append({
+                'movimiento': movimiento,
+                'pedido': pedido,
+                'costo': costo * pesos[pedido.id] / peso_total,
+            })
+
+    return asignaciones
+
+
 def _inicio_efectivo(desde=None, incluir_historial=False):
     if desde:
         return desde if incluir_historial else max(FECHA_CORTE_FINANCIERO, desde)
@@ -1264,6 +1350,7 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False, modo='anu
     salidas_operativas = (
         MovimientoInventario.objects.filter(
             tipo='SALIDA',
+            es_consumo_rango=False,
             pedido_id__in=ids_pedidos_operativos,
         )
         .select_related('material', 'pedido', 'pedido__cliente')
@@ -1292,6 +1379,87 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False, modo='anu
                 else ''
             ),
             'concepto': f'Salida de inventario: {movimiento.material.nombre}',
+            'total': float(costo),
+        })
+
+    for asignacion in asignaciones_consumo_rango(ids_pedidos_operativos):
+        movimiento = asignacion['movimiento']
+        pedido_asignado = asignacion['pedido']
+        costo = asignacion['costo']
+        if costo <= 0:
+            continue
+        costo_produccion_operativo += costo
+        referencia_rango = (
+            f"{_referencia_pedido_rango(movimiento.pedido)}–"
+            f"{_referencia_pedido_rango(movimiento.pedido_hasta)}"
+        )
+        fecha_asignada = (
+            timezone.localtime(pedido_asignado.fecha_entrega_real)
+            .date()
+            .isoformat()
+            if pedido_asignado.fecha_entrega_real
+            else ''
+        )
+        detalle_gastos_operativos.append({
+            'tipo': 'produccion',
+            'fecha': fecha_asignada,
+            'referencia': f'Pedidos {referencia_rango}',
+            'cliente': (
+                pedido_asignado.cliente.nombre
+                if pedido_asignado.cliente
+                else ''
+            ),
+            'concepto': (
+                f'Consumo por rango: {movimiento.material.nombre} '
+                f'(pedidos {referencia_rango})'
+            ),
+            'total': float(costo),
+        })
+
+    salidas_rango_abierto = (
+        MovimientoInventario.objects.filter(
+            tipo='SALIDA',
+            es_consumo_rango=True,
+            pedido_id__isnull=False,
+            pedido_hasta__isnull=True,
+        )
+        .select_related('material', 'pedido')
+        .order_by('fecha')
+    )
+    if inicio_operativo:
+        salidas_rango_abierto = salidas_rango_abierto.filter(
+            fecha__date__gte=inicio_operativo
+        )
+    if hasta:
+        salidas_rango_abierto = salidas_rango_abierto.filter(
+            fecha__date__lte=hasta
+        )
+    for movimiento in salidas_rango_abierto:
+        costo = Decimal(str(movimiento.costo_total or 0))
+        if costo <= 0:
+            continue
+        costo_produccion_operativo += costo
+        fecha_salida = (
+            timezone.localtime(movimiento.fecha).date().isoformat()
+            if movimiento.fecha
+            else ''
+        )
+        detalle_gastos_operativos.append({
+            'tipo': 'produccion',
+            'fecha': fecha_salida,
+            'referencia': (
+                f'Rango abierto desde '
+                f'{_referencia_pedido_rango(movimiento.pedido)}'
+            ),
+            'cliente': (
+                movimiento.pedido.cliente.nombre
+                if movimiento.pedido and movimiento.pedido.cliente
+                else ''
+            ),
+            'concepto': (
+                f'Consumo por rango abierto: {movimiento.material.nombre} '
+                f'(desde {_referencia_pedido_rango(movimiento.pedido)})'
+            ),
             'total': float(costo),
         })
 
@@ -2401,6 +2569,10 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False, modo='anu
         'gastos_operativos': float(gastos_operativos),
         'utilidades_operativas': float(utilidades_operativas),
         'costo_produccion_operativo': float(costo_produccion_operativo),
+        'costo_produccion_estimado_entregados': float(
+            costo_produccion_entregados
+        ),
+        'costo_consumo_inventario_periodo': float(costo_consumo_cup),
         'gastos_operativos_generales': float(gastos_operativos_generales),
         'pagos_proveedores_operativo': float(pagos_proveedores_operativo),
         'depreciacion_operativa': float(depreciacion_operativa),
@@ -5046,6 +5218,7 @@ def proyeccion_flujo_caja_4_semanas(desde=None, hasta=None, incluir_historial=Fa
             (item['material_id'], item['pedido_id']): _decimal(item['total'])
             for item in MovimientoInventario.objects.filter(
                 tipo='SALIDA',
+                es_consumo_rango=False,
                 pedido__in=pedidos,
                 material__activo=True,
             )

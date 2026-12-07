@@ -61,6 +61,7 @@ from empleados.models import Empleado, PagoNomina
 from finanzas.models import ActivoFijo, CierreCaja, GastoOperativo, MovimientoCaja, RetiroUtilidad
 from finanzas.services import ServicioFinanzas
 from inventario.models import Material, MovimientoInventario
+from inventario.services import ServicioInventario
 from pedidos.models import (
     Book,
     CodigoDescuento,
@@ -960,6 +961,7 @@ def inventario(request):
                 'stock_minimo': float(material.stock_minimo),
                 'stock_bajo': bool(material.stock_bajo),
                 'alerta': bool(material.stock_bajo),
+                'consumo_por_rango': bool(material.consumo_por_rango),
             }
             for material in materiales
         ]
@@ -977,6 +979,7 @@ def inventario(request):
             'stock_minimo': float(material.stock_minimo),
             'stock_bajo': bool(material.stock_bajo),
             'alerta': bool(material.stock_bajo),
+            'consumo_por_rango': bool(material.consumo_por_rango),
         }
         for material in pagina
     ]
@@ -1007,6 +1010,16 @@ def inventario_movimiento(request):
         cantidad = Decimal(str(request.data.get('cantidad') or 0))
         motivo = str(request.data.get('motivo') or '')
         pedido_id = request.data.get('pedido_id') or None
+        pedido_hasta_id = request.data.get('pedido_hasta_id') or None
+        consumo_por_rango_raw = request.data.get('consumo_por_rango', None)
+        if consumo_por_rango_raw is None:
+            consumo_por_rango = None
+        elif isinstance(consumo_por_rango_raw, str):
+            consumo_por_rango = consumo_por_rango_raw.strip().lower() in (
+                '1', 'true', 'on', 'yes', 'si', 'sí',
+            )
+        else:
+            consumo_por_rango = bool(consumo_por_rango_raw)
         costo_unitario = Decimal(str(request.data.get('costo_unitario') or 0))
         proveedor_id = request.data.get('proveedor_id') or None
     except (ValueError, TypeError, InvalidOperation):
@@ -1049,30 +1062,61 @@ def inventario_movimiento(request):
     if tipo == 'SALIDA' and pedido_id is not None and str(pedido_id) != '':
         pedido = get_object_or_404(Pedido, id=pedido_id)
 
-    with transaction.atomic():
-        movimiento = MovimientoInventario.objects.create(
-            material=material,
-            tipo=tipo,
-            cantidad=cantidad,
-            costo_unitario=(
-                costo_unitario
-                if tipo == 'ENTRADA' and costo_unitario > 0
-                else material.costo_promedio
-            ),
-            pedido=pedido,
-            motivo=motivo,
-            usuario=request.user,
-        )
-
-        if tipo == 'ENTRADA' and costo_unitario > 0:
-            MovimientoCaja.objects.create(
-                tipo='EGRESO',
-                categoria='COMPRA_MATERIAL',
-                monto=cantidad * costo_unitario,
-                metodo='EFECTIVO',
-                concepto=f'Compra de {material.nombre} ({cantidad} {material.unidad_medida})',
-                proveedor=proveedor,
+    pedido_hasta = None
+    if tipo == 'SALIDA' and pedido_hasta_id is not None and str(pedido_hasta_id) != '':
+        if pedido is None:
+            return Response(
+                {
+                    'ok': False,
+                    'error': (
+                        'Selecciona el pedido inicial antes del pedido final.'
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
+        pedido_hasta = get_object_or_404(Pedido, id=pedido_hasta_id)
+
+    try:
+        with transaction.atomic():
+            if tipo == 'SALIDA':
+                movimiento = ServicioInventario.registrar_consumo(
+                    material,
+                    cantidad,
+                    pedido,
+                    motivo=motivo,
+                    usuario=request.user,
+                    consumo_por_rango=consumo_por_rango,
+                    pedido_hasta=pedido_hasta,
+                )
+            else:
+                movimiento = MovimientoInventario.objects.create(
+                    material=material,
+                    tipo=tipo,
+                    cantidad=cantidad,
+                    costo_unitario=(
+                        costo_unitario
+                        if tipo == 'ENTRADA' and costo_unitario > 0
+                        else material.costo_promedio
+                    ),
+                    pedido=pedido,
+                    motivo=motivo,
+                    usuario=request.user,
+                )
+
+            if tipo == 'ENTRADA' and costo_unitario > 0:
+                MovimientoCaja.objects.create(
+                    tipo='EGRESO',
+                    categoria='COMPRA_MATERIAL',
+                    monto=cantidad * costo_unitario,
+                    metodo='EFECTIVO',
+                    concepto=f'Compra de {material.nombre} ({cantidad} {material.unidad_medida})',
+                    proveedor=proveedor,
+                )
+    except ValueError as error:
+        return Response(
+            {'ok': False, 'error': str(error)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     return Response({
         'ok': True,
@@ -1084,6 +1128,8 @@ def inventario_movimiento(request):
                 'costo_total': float(movimiento.costo_total),
                 'motivo': movimiento.motivo,
                 'pedido_id': movimiento.pedido_id,
+                'pedido_hasta_id': movimiento.pedido_hasta_id,
+                'es_consumo_rango': movimiento.es_consumo_rango,
             },
             'material': {
                 'id': material.id,
@@ -1171,7 +1217,7 @@ def inventario_historial(request, material_id):
     material = get_object_or_404(Material, id=material_id)
     movimientos = (
         MovimientoInventario.objects.filter(material=material)
-        .select_related('pedido', 'usuario')
+        .select_related('pedido', 'pedido_hasta', 'usuario')
         .order_by('-fecha')
     )
 
@@ -1185,12 +1231,23 @@ def inventario_historial(request, material_id):
             'costo_unitario': float(movimiento.costo_unitario),
             'costo_total': float(movimiento.costo_total),
             'motivo': movimiento.motivo,
+            'es_consumo_rango': movimiento.es_consumo_rango,
             'pedido': (
                 {
                     'id': movimiento.pedido_id,
                     'referencia_externa': movimiento.pedido.referencia_externa,
                 }
                 if movimiento.pedido_id
+                else None
+            ),
+            'pedido_hasta': (
+                {
+                    'id': movimiento.pedido_hasta_id,
+                    'referencia_externa': (
+                        movimiento.pedido_hasta.referencia_externa
+                    ),
+                }
+                if movimiento.pedido_hasta_id
                 else None
             ),
             'usuario': (
@@ -1216,6 +1273,7 @@ def inventario_historial(request, material_id):
                 'stock_minimo': float(material.stock_minimo),
                 'stock_bajo': bool(material.stock_bajo),
                 'costo_promedio': float(material.costo_promedio),
+                'consumo_por_rango': bool(material.consumo_por_rango),
             },
             'movimientos': data,
         },
@@ -1230,6 +1288,7 @@ def inventario_orden_trabajo(request, movimiento_id):
         MovimientoInventario.objects.select_related(
             'material',
             'pedido',
+            'pedido_hasta',
             'usuario',
         ),
         id=movimiento_id,
@@ -1268,6 +1327,17 @@ def inventario_orden_trabajo(request, movimiento_id):
                 if movimiento.pedido_id
                 else None
             ),
+            'pedido_hasta': (
+                {
+                    'id': movimiento.pedido_hasta_id,
+                    'referencia_externa': (
+                        movimiento.pedido_hasta.referencia_externa
+                    ),
+                }
+                if movimiento.pedido_hasta_id
+                else None
+            ),
+            'es_consumo_rango': movimiento.es_consumo_rango,
             'solicitante': solicitante,
             'almacenero': almacenero,
             'ceo': ceo,

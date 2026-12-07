@@ -55,7 +55,16 @@
         <div class="info-box">
             <h4>Motivo / Referencia</h4>
             <p>{{ movimiento.motivo|default:"—" }}</p>
-            {% if movimiento.pedido %}
+            {% if movimiento.es_consumo_rango %}
+            <p>
+                Rango: #{{ movimiento.pedido.referencia_externa|default:movimiento.pedido.id }}
+                {% if movimiento.pedido_hasta %}
+                    – #{{ movimiento.pedido_hasta.referencia_externa|default:movimiento.pedido_hasta.id }}
+                {% else %}
+                    (abierto)
+                {% endif %}
+            </p>
+            {% elif movimiento.pedido %}
             <p>Pedido: #{{ movimiento.pedido.referencia_externa|default:movimiento.pedido.id }}</p>
             {% endif %}
         </div>

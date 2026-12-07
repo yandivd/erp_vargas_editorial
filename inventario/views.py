@@ -109,6 +109,8 @@ def registrar_salida_material(request, pk):
         cantidad = Decimal(request.POST.get('cantidad', 0))
         motivo = request.POST.get('motivo', '')
         pedido_id = request.POST.get('pedido_id')
+        pedido_hasta_id = request.POST.get('pedido_hasta_id')
+        consumo_por_rango = request.POST.get('consumo_por_rango') == 'on'
 
         if cantidad <= 0:
             messages.error(request, 'La cantidad debe ser mayor a 0.')
@@ -118,17 +120,34 @@ def registrar_salida_material(request, pk):
             messages.error(request, f'No hay suficiente stock. Disponible: {material.stock_actual}')
             return redirect('inventario:lista')
 
-        with transaction.atomic():
-            pedido = None
-            if pedido_id:
-                pedido = Pedido.objects.filter(id=pedido_id).first()
-
-            # Registrar el movimiento
-            ServicioInventario.registrar_consumo(
-                material, cantidad, pedido,
-                motivo=motivo or f'Salida manual de {material.nombre}',
-                usuario=request.user if request.user.is_authenticated else None,
+        if pedido_hasta_id and not pedido_id:
+            messages.error(
+                request,
+                'Selecciona el pedido inicial antes del pedido final.',
             )
+            return redirect('inventario:registrar_salida', pk=material.pk)
+
+        try:
+            with transaction.atomic():
+                pedido = None
+                if pedido_id:
+                    pedido = Pedido.objects.filter(id=pedido_id).first()
+
+                pedido_hasta = None
+                if pedido_hasta_id:
+                    pedido_hasta = Pedido.objects.filter(id=pedido_hasta_id).first()
+
+                # Registrar el movimiento
+                ServicioInventario.registrar_consumo(
+                    material, cantidad, pedido,
+                    motivo=motivo or f'Salida manual de {material.nombre}',
+                    usuario=request.user if request.user.is_authenticated else None,
+                    consumo_por_rango=consumo_por_rango,
+                    pedido_hasta=pedido_hasta,
+                )
+        except ValueError as error:
+            messages.error(request, str(error))
+            return redirect('inventario:registrar_salida', pk=material.pk)
 
         messages.success(request, f'Se registró la salida de {cantidad} {material.unidad_medida} de {material.nombre}.')
         return redirect('inventario:lista')
