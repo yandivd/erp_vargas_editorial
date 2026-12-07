@@ -177,6 +177,33 @@ def _datos_cfo(datos):
             'utilidad_acumulada_cup': utilidad.get('utilidad_acumulada_cup'),
             'total_retirado_cup': utilidad.get('total_retirado_cup'),
         },
+        'rentabilidad': {
+            'precio_venta': (
+                resumen.get('ventas')
+                or resumen.get('ventas_operativas')
+                or finanzas.get('total_ingresos')
+            ),
+            'costo_produccion': (
+                resumen.get('costo_produccion_operativo')
+                or finanzas.get('costo_produccion_operativo')
+            ),
+            'margen': resumen.get('margen'),
+            'margen_operativo': (
+                resumen.get('margen_operativo')
+                or finanzas.get('margen_operativo')
+            ),
+            'margen_por_pedido_entregado': resumen.get(
+                'margen_por_pedido_entregado'
+            ),
+            'margen_contribucion': resumen.get('margen_contribucion'),
+            'ganancia_promedio_pedido': resumen.get(
+                'ganancia_promedio_pedido'
+            ),
+            'ingresos_operativos': resumen.get('ingresos_operativos'),
+            'gastos_operativos': resumen.get('gastos_operativos'),
+            'utilidades_operativas': resumen.get('utilidades_operativas'),
+            'punto_equilibrio': resumen.get('punto_equilibrio'),
+        },
     }
 
 
@@ -584,39 +611,58 @@ PALABRAS_CLAVE = {
         'utilidad', 'utilidades', 'gasto', 'gastos', 'cobrar', 'cobro',
         'pagar', 'pago', 'presupuesto', 'finanza', 'financiero', 'saldo',
         'deuda', 'deudas', 'pasivo', 'pasivos', 'anticipo', 'margen',
-        'rentabilidad', 'invertir', 'inversion', 'sueldo', 'sueldos',
-        'nomina', 'efectivo', 'ingreso', 'ingresos', 'perdida', 'perdidas',
+        'margenes', 'márgenes', 'rentabilidad', 'rentable', 'invertir',
+        'inversion', 'inversión', 'sueldo', 'sueldos', 'nomina', 'nómina',
+        'efectivo', 'ingreso', 'ingresos', 'perdida', 'perdidas', 'pérdida',
+        'pérdidas', 'precio', 'precios', 'costo', 'costos', 'cuesta',
+        'cuestan', 'impuesto', 'impuestos', 'flujo', 'ganancia', 'ganancias',
+        'facturacion', 'facturación', 'facturado', 'vendido', 'vendidos',
+        'vendimos',
     ),
     'COO': (
-        'pedido', 'pedidos', 'taller', 'produccion', 'imprimir', 'impresion',
-        'material', 'materiales', 'inventario', 'stock', 'estancado',
-        'estancados', 'atascado', 'cuello', 'plazo', 'plazos', 'entrega',
-        'entregas', 'entregar', 'caratula', 'encuadernar', 'encuadernacion',
-        'lomo', 'tinta', 'pegamento', 'hojas', 'esquinero', 'capacidad',
-        'fabricar', 'tiempo', 'tiempos', 'demora', 'retraso', 'retrasos',
+        'pedido', 'pedidos', 'taller', 'produccion', 'producción', 'imprimir',
+        'impresion', 'impresión', 'material', 'materiales', 'inventario',
+        'stock', 'estancado', 'estancados', 'atascado', 'cuello', 'plazo',
+        'plazos', 'entrega', 'entregas', 'entregar', 'caratula', 'carátula',
+        'encuadernar', 'encuadernacion', 'encuadernación', 'lomo', 'tinta',
+        'pegamento', 'hojas', 'esquinero', 'capacidad', 'fabricar',
+        'fabricacion', 'fabricación', 'tiempo', 'tiempos', 'demora',
+        'retraso', 'retrasos', 'logistica', 'logística', 'estado', 'estados',
     ),
     'CMO': (
-        'cliente', 'clientes', 'campana', 'campanas', 'marketing',
-        'publicidad', 'vip', 'fidelidad', 'fidelizar', 'bono', 'bonos',
-        'sello', 'sellos', 'lead', 'leads', 'venta', 'ventas', 'promocion',
+        'cliente', 'clientes', 'campana', 'campanas', 'campaña', 'campañas',
+        'marketing', 'publicidad', 'vip', 'fidelidad', 'fidelizar',
+        'fidelizacion', 'fidelización', 'bono', 'bonos', 'sello', 'sellos',
+        'lead', 'leads', 'venta', 'ventas', 'promocion', 'promoción',
         'promociones', 'descuento', 'descuentos', 'recuperar', 'contactar',
         'llamar', 'mensaje', 'whatsapp', 'redes', 'instagram', 'promo',
-        'promos', 'retencion', 'atraer',
+        'promos', 'retencion', 'retención', 'atraer',
     ),
 }
 
 
 def _detectar_rol(mensaje):
     texto = (mensaje or '').lower()
-    puntajes = {rol: 0 for rol in PALABRAS_CLAVE}
-    for rol, palabras in PALABRAS_CLAVE.items():
-        for palabra in palabras:
+    for rol in ('CFO', 'COO', 'CMO'):
+        for palabra in PALABRAS_CLAVE[rol]:
             if re.search(rf'\b{re.escape(palabra)}\w*', texto):
-                puntajes[rol] += 1
-    mejor = max(puntajes, key=puntajes.get)
-    if puntajes[mejor] == 0:
-        return 'CEO'
-    return mejor
+                return rol
+    return 'CEO'
+
+
+INSTRUCCION_ORQUESTADOR_CEO = (
+    'Tu tarea es leer la pregunta del usuario y decidir qué agente debe '
+    'responder. Reglas estrictas:\n\n'
+    'Si la pregunta es sobre dinero, precios, costos, márgenes, flujo de caja, '
+    'impuestos o utilidades, responde TÚ MISMO asumiendo el rol del CFO '
+    '(Finanzas).\n\n'
+    'Si la pregunta es sobre tiempos de producción, materiales, estados de '
+    'pedidos, logística o talleres, responde TÚ MISMO asumiendo el rol del COO '
+    '(Operaciones).\n\n'
+    'Si la pregunta es sobre clientes, fidelización, marketing, ventas o '
+    'campañas, responde TÚ MISMO asumiendo el rol del CMO (Marketing).\n\n'
+    'Si la pregunta es general o estratégica, responde como CEO.\n\n'
+)
 
 
 CHAT_SYSTEM_PROMPTS = {
@@ -624,6 +670,9 @@ CHAT_SYSTEM_PROMPTS = {
         'Eres el CFO (Director Financiero) de Vargas Editorial, una empresa '
         'cubana de edicion y encuadernacion. Conversas con el dueno del '
         'negocio y respondes sus dudas financieras con claridad y precision. '
+        'Cuando respondas sobre precio de venta, costo de producción, '
+        'márgenes o rentabilidad, usa el bloque "rentabilidad" de los datos '
+        '(precio_venta, costo_produccion y margen) y no inventes cifras. '
         'Si te pregunta cuanto puede retirar, usa el campo "utilidad_retirable" '
         'de los datos y explica las obligaciones y el colchon de seguridad. '
         'Habla en espanol, en segunda persona, en texto plano (sin markdown, '
@@ -648,7 +697,8 @@ CHAT_SYSTEM_PROMPTS = {
         'datos entregados y no inventes cifras.'
     ),
     'CEO': (
-        'Eres el CEO de Vargas Editorial, una empresa cubana de edicion y '
+        INSTRUCCION_ORQUESTADOR_CEO
+        + 'Eres el CEO de Vargas Editorial, una empresa cubana de edicion y '
         'encuadernacion. Conversas con el dueno y respondes con vision global '
         'del negocio, conectando finanzas, operaciones y marketing. Si la '
         'pregunta es general, prioriza lo mas urgente y la accion clave. Habla '
