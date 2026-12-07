@@ -8,6 +8,7 @@ automatico basado en los mismos datos para que el panel siga siendo util.
 """
 
 import json
+import logging
 import os
 import re
 import urllib.error
@@ -26,15 +27,61 @@ from .services import (
 )
 
 
-OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
+OPENROUTER_URL = os.environ.get(
+    'OPENROUTER_URL', 'https://openrouter.ai/api/v1/chat/completions'
+)
 MODELO_POR_DEFECTO = 'google/gemini-2.0-flash'
 ROLES = ('CFO', 'COO', 'CMO')
 PRIORIDADES_VALIDAS = ('alta', 'media', 'baja')
 TIMEOUT_SEGUNDOS = 45
 
+logger = logging.getLogger('core.oficina')
+
+MENSAJES_ERROR_IA = {
+    'config': 'La IA no esta configurada en el servidor (falta OPENROUTER_API_KEY).',
+    'red': 'No se pudo conectar con OpenRouter; revisa la salida a internet del servidor.',
+    'timeout': 'OpenRouter tardo demasiado en responder.',
+    'auth': 'OpenRouter rechazo la clave (401); revisa OPENROUTER_API_KEY.',
+    'creditos': 'OpenRouter no tiene creditos disponibles (402).',
+    'modelo': 'El modelo configurado no esta disponible (404).',
+    'limite': 'OpenRouter limito las solicitudes (429); intenta de nuevo en un momento.',
+    'http': 'OpenRouter devolvio un error inesperado.',
+    'json': 'OpenRouter devolvio una respuesta invalida.',
+    'vacia': 'OpenRouter no devolvio contenido.',
+}
+
 
 class ErrorOficina(Exception):
     """Error controlado al generar el briefing."""
+
+    def __init__(self, mensaje, codigo='desconocido', detalle=''):
+        super().__init__(mensaje)
+        self.codigo = codigo
+        self.detalle = detalle
+
+
+def _error(codigo, detalle=''):
+    mensaje = MENSAJES_ERROR_IA.get(codigo, 'No se pudo consultar la IA.')
+    logger.warning(
+        'Oficina Virtual [%s]: %s %s', codigo, mensaje, detalle
+    )
+    return ErrorOficina(mensaje, codigo=codigo, detalle=detalle)
+
+
+def _mensaje_error_ia(error):
+    if error is None:
+        return None
+    codigo = getattr(error, 'codigo', 'desconocido')
+    return MENSAJES_ERROR_IA.get(
+        codigo, 'No se pudo consultar la IA.'
+    )
+
+
+def _detalle_error_ia(error):
+    if error is None:
+        return None
+    detalle = (getattr(error, 'detalle', '') or '').strip()
+    return detalle[:200] or None
 
 
 def _modelo():
@@ -237,9 +284,7 @@ def _contexto_periodo(desde, hasta, modo):
 def _llamar_openrouter(system_prompt, user_prompt):
     api_key = os.environ.get('OPENROUTER_API_KEY')
     if not api_key:
-        raise ErrorOficina(
-            'Falta configurar la variable de entorno OPENROUTER_API_KEY.'
-        )
+        raise _error('config')
 
     cuerpo = json.dumps({
         'model': _modelo(),
@@ -272,25 +317,40 @@ def _llamar_openrouter(system_prompt, user_prompt):
             payload = json.loads(respuesta.read().decode('utf-8'))
     except urllib.error.HTTPError as error:
         detalle = error.read().decode('utf-8', 'replace')[:300]
-        raise ErrorOficina(
-            f'OpenRouter respondio {error.code}: {detalle}'
+        if error.code == 401:
+            codigo = 'auth'
+        elif error.code == 402:
+            codigo = 'creditos'
+        elif error.code == 404:
+            codigo = 'modelo'
+        elif error.code == 429:
+            codigo = 'limite'
+        else:
+            codigo = 'http'
+        raise _error(
+            codigo, f'HTTP {error.code}: {detalle}'
         ) from error
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise ErrorOficina(
-            f'No se pudo conectar con OpenRouter: {error}'
-        ) from error
+    except TimeoutError as error:
+        raise _error('timeout', str(error)) from error
+    except urllib.error.URLError as error:
+        raise _error('red', str(getattr(error, 'reason', error))) from error
+    except OSError as error:
+        raise _error('red', str(error)) from error
     except json.JSONDecodeError as error:
-        raise ErrorOficina(
-            'OpenRouter devolvio una respuesta que no es JSON.'
-        ) from error
+        raise _error('json', str(error)) from error
+
+    if not isinstance(payload, dict):
+        raise _error('json', 'La respuesta no es un objeto JSON.')
 
     opciones = payload.get('choices') or []
     if not opciones:
-        raise ErrorOficina('OpenRouter no devolvio ninguna respuesta.')
+        raise _error('vacia', 'Sin choices en la respuesta.')
 
-    contenido = (opciones[0].get('message') or {}).get('content')
+    primera = opciones[0] if isinstance(opciones[0], dict) else {}
+    mensaje = primera.get('message')
+    contenido = mensaje.get('content') if isinstance(mensaje, dict) else None
     if not isinstance(contenido, str) or not contenido.strip():
-        raise ErrorOficina('OpenRouter devolvio una respuesta vacia.')
+        raise _error('vacia', 'Contenido vacio en la respuesta.')
     return contenido.strip()
 
 
@@ -639,16 +699,27 @@ def _prompt_chat(rol, contexto, datos, historial, mensaje):
     return '\n'.join(partes)
 
 
-def _respuesta_chat_fallback(rol, entradas):
+def _respuesta_chat_fallback(rol, entradas, error=None):
     prefijo = 'No pude consultar la IA en este momento. Segun los datos: '
     if rol == 'CEO':
-        base = ' '.join(
-            FALLBACKS[otro](entradas[otro])['mensaje'] for otro in ROLES
+        partes = [
+            FALLBACKS[otro](entradas[otro])['mensaje'].replace(
+                'Analisis automatico: ', '', 1
+            )
+            for otro in ROLES
+        ]
+        base = ' '.join(partes)
+    else:
+        base = FALLBACKS[rol](entradas[rol])['mensaje'].replace(
+            'Analisis automatico: ', '', 1
         )
-        return {'rol': 'CEO', 'mensaje': prefijo + base}
-    base = FALLBACKS[rol](entradas[rol])['mensaje']
-    base = base.replace('Analisis automatico: ', '', 1)
-    return {'rol': rol, 'mensaje': prefijo + base}
+    return {
+        'rol': rol,
+        'mensaje': prefijo + base,
+        'modo': 'fallback',
+        'error_ia': _mensaje_error_ia(error),
+        'error_detalle': _detalle_error_ia(error),
+    }
 
 
 def generar_respuesta_oficina(
@@ -688,11 +759,18 @@ def generar_respuesta_oficina(
 
     try:
         texto = _llamar_openrouter(CHAT_SYSTEM_PROMPTS[rol], user_prompt)
-    except ErrorOficina:
-        return _respuesta_chat_fallback(rol, entradas)
+    except ErrorOficina as error:
+        return _respuesta_chat_fallback(rol, entradas, error)
 
     limpio = (texto or '').strip()
     if not limpio:
-        return _respuesta_chat_fallback(rol, entradas)
+        error = ErrorOficina('OpenRouter devolvio una respuesta vacia.', codigo='vacia')
+        return _respuesta_chat_fallback(rol, entradas, error)
 
-    return {'rol': rol, 'mensaje': limpio}
+    return {
+        'rol': rol,
+        'mensaje': limpio,
+        'modo': 'ia',
+        'error_ia': None,
+        'error_detalle': None,
+    }

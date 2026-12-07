@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.conf import settings
@@ -123,6 +124,9 @@ from .serializers import (
     RetiroUtilidadV1Serializer,
     TiendaPedidoSerializer,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def _rol_usuario(user):
@@ -379,6 +383,7 @@ def oficina_briefing(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     except Exception as error:
+        logger.exception('Error inesperado generando el briefing de oficina')
         return Response(
             {'ok': False, 'error': str(error)},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -417,6 +422,7 @@ def oficina_chat(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     except Exception as error:
+        logger.exception('Error inesperado en el chat de oficina')
         return Response(
             {'ok': False, 'error': str(error)},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
