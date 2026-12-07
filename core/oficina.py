@@ -30,7 +30,7 @@ from .services import (
 OPENROUTER_URL = os.environ.get(
     'OPENROUTER_URL', 'https://openrouter.ai/api/v1/chat/completions'
 )
-MODELO_POR_DEFECTO = 'google/gemini-2.0-flash'
+MODELO_POR_DEFECTO = 'google/gemini-2.0-flash-001'
 ROLES = ('CFO', 'COO', 'CMO')
 PRIORIDADES_VALIDAS = ('alta', 'media', 'baja')
 TIMEOUT_SEGUNDOS = 45
