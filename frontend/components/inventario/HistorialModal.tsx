@@ -36,6 +36,18 @@ function referenciaPedido(
     : `#${pedido.id}`;
 }
 
+function referenciaMovimiento(
+  movimiento: InventarioHistorialMovimiento,
+): string {
+  if (!movimiento.es_consumo_rango) {
+    return referenciaPedido(movimiento.pedido);
+  }
+
+  const desde = referenciaPedido(movimiento.pedido);
+  const hasta = referenciaPedido(movimiento.pedido_hasta);
+  return movimiento.pedido_hasta ? `${desde}–${hasta}` : `${desde} (abierto)`;
+}
+
 export default function HistorialModal({
   material,
   materiales,
@@ -432,7 +444,7 @@ export default function HistorialModal({
                           )}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-muted">
-                          {referenciaPedido(movimiento.pedido)}
+                          {referenciaMovimiento(movimiento)}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-muted">
                           {movimiento.usuario?.nombre || "—"}

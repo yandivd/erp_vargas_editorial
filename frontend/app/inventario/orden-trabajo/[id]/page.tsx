@@ -24,6 +24,20 @@ function referenciaPedido(
     : `#${pedido.id}`;
 }
 
+function referenciaMovimiento(
+  data: InventarioOrdenTrabajoData,
+): string {
+  if (!data.es_consumo_rango) {
+    return referenciaPedido(data.pedido);
+  }
+
+  const desde = referenciaPedido(data.pedido);
+  const hasta = data.pedido_hasta
+    ? referenciaPedido(data.pedido_hasta)
+    : "abierto";
+  return `${desde}–${hasta}`;
+}
+
 export default async function OrdenTrabajoPage({ params }: PageProps) {
   const { id } = await params;
   const result = await apiFetch<InventarioOrdenTrabajoData>(
@@ -136,7 +150,7 @@ export default async function OrdenTrabajoPage({ params }: PageProps) {
               <div className="flex justify-between gap-4">
                 <dt className="text-muted">Pedido</dt>
                 <dd className="text-right font-semibold text-slate-900">
-                  {referenciaPedido(data.pedido)}
+                  {referenciaMovimiento(data)}
                 </dd>
               </div>
               <div className="flex justify-between gap-4">

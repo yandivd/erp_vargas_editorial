@@ -25,6 +25,14 @@ class Material(models.Model):
     unidad_consumo = models.CharField(max_length=50, blank=True, help_text="Ej: Pomo de 65ml, Resma de 100 hojas")
     cantidad_por_unidad = models.DecimalField(max_digits=10, decimal_places=2, default=1, help_text="¿Cuántas unidades de consumo hay en la unidad de almacén?")
     stock_consumo = models.DecimalField(max_digits=12, decimal_places=2, default=0, help_text="Stock de pomos chiquitos listos para usar")
+    consumo_por_rango = models.BooleanField(
+        default=False,
+        verbose_name='Consumo por rango',
+        help_text=(
+            'Si está activo, cada salida abre un envase que se consume '
+            'hasta la siguiente salida del mismo material.'
+        ),
+    )
 
     class Meta:
         verbose_name = 'Material'
@@ -44,7 +52,10 @@ class Material(models.Model):
 
     @property
     def pedidos_por_unidad(self):
-        salidas = self.movimientos.filter(tipo='SALIDA')
+        salidas = self.movimientos.filter(
+            tipo='SALIDA',
+            es_consumo_rango=False,
+        )
         total_unidades = (
             salidas.aggregate(total=Sum('cantidad'))['total'] or 0
         )
@@ -98,6 +109,20 @@ class MovimientoInventario(models.Model):
     fecha = models.DateTimeField(auto_now_add=True)
     pedido = models.ForeignKey('pedidos.Pedido', on_delete=models.SET_NULL,
                                 null=True, blank=True, related_name='movimientos_inventario')
+    pedido_hasta = models.ForeignKey(
+        'pedidos.Pedido',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='movimientos_inventario_hasta',
+        verbose_name='Pedido hasta',
+        help_text='Cierre del rango de consumo masivo. Vacío si el rango sigue abierto.',
+    )
+    es_consumo_rango = models.BooleanField(
+        default=False,
+        verbose_name='Es consumo por rango',
+        help_text='La salida representa un envase consumido entre dos pedidos.',
+    )
     proveedor = models.ForeignKey(Proveedor, on_delete=models.SET_NULL,
                                    null=True, blank=True)
     usuario = models.ForeignKey(

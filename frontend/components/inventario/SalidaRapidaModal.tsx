@@ -23,6 +23,10 @@ export default function SalidaRapidaModal({
   const [cantidad, setCantidad] = useState("1");
   const [motivo, setMotivo] = useState("");
   const [pedidoId, setPedidoId] = useState("");
+  const [pedidoHastaId, setPedidoHastaId] = useState("");
+  const [consumoPorRango, setConsumoPorRango] = useState(
+    Boolean(material.consumo_por_rango),
+  );
   const [pedidos, setPedidos] = useState<PedidoListItem[]>([]);
   const [cargandoPedidos, setCargandoPedidos] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -84,6 +88,8 @@ export default function SalidaRapidaModal({
     setCantidad("1");
     setMotivo("");
     setPedidoId("");
+    setPedidoHastaId("");
+    setConsumoPorRango(Boolean(material.consumo_por_rango));
     setGuardando(false);
     setError(null);
     setAbierto(true);
@@ -116,6 +122,11 @@ export default function SalidaRapidaModal({
       return;
     }
 
+    if (pedidoHastaId && !pedidoId) {
+      setError("Selecciona el pedido inicial antes del pedido final.");
+      return;
+    }
+
     setGuardando(true);
     setError(null);
 
@@ -130,6 +141,8 @@ export default function SalidaRapidaModal({
             cantidad: cantidadNumero,
             motivo: motivo.trim(),
             pedido_id: pedidoId ? Number(pedidoId) : null,
+            pedido_hasta_id: pedidoHastaId ? Number(pedidoHastaId) : null,
+            consumo_por_rango: consumoPorRango,
           }),
         },
       );
@@ -253,38 +266,82 @@ export default function SalidaRapidaModal({
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="salida-rapida-pedido"
-                  className="mb-1.5 block text-sm font-semibold text-ink"
-                >
-                  Pedido (opcional)
-                </label>
-                <select
-                  id="salida-rapida-pedido"
-                  value={pedidoId}
-                  onChange={(event) => setPedidoId(event.target.value)}
-                  disabled={guardando || cargandoPedidos}
-                  className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
-                >
-                  <option value="">
-                    {cargandoPedidos
-                      ? "Cargando pedidos..."
-                      : "Sin pedido asociado"}
-                  </option>
-                  {pedidos.map((pedido) => (
-                    <option key={pedido.id} value={String(pedido.id)}>
-                      {pedido.referencia_externa
-                        ? `#${pedido.referencia_externa}`
-                        : `#${pedido.id}`}
-                      {" - "}
-                      {pedido.cliente_nombre}
-                      {" - "}
-                      {pedido.libro_titulo}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="salida-rapida-pedido"
+                    className="mb-1.5 block text-sm font-semibold text-ink"
+                  >
+                    Pedido inicial (opcional)
+                  </label>
+                  <select
+                    id="salida-rapida-pedido"
+                    value={pedidoId}
+                    onChange={(event) => setPedidoId(event.target.value)}
+                    disabled={guardando || cargandoPedidos}
+                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
+                  >
+                    <option value="">
+                      {cargandoPedidos
+                        ? "Cargando pedidos..."
+                        : "Sin pedido asociado"}
                     </option>
-                  ))}
-                </select>
+                    {pedidos.map((pedido) => (
+                      <option key={pedido.id} value={String(pedido.id)}>
+                        {pedido.referencia_externa
+                          ? `#${pedido.referencia_externa}`
+                          : `#${pedido.id}`}
+                        {" - "}
+                        {pedido.cliente_nombre}
+                        {" - "}
+                        {pedido.libro_titulo}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="salida-rapida-pedido-hasta"
+                    className="mb-1.5 block text-sm font-semibold text-ink"
+                  >
+                    Pedido final (opcional)
+                  </label>
+                  <select
+                    id="salida-rapida-pedido-hasta"
+                    value={pedidoHastaId}
+                    onChange={(event) => setPedidoHastaId(event.target.value)}
+                    disabled={guardando || cargandoPedidos}
+                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
+                  >
+                    <option value="">Abierto / sin rango</option>
+                    {pedidos.map((pedido) => (
+                      <option key={pedido.id} value={String(pedido.id)}>
+                        {pedido.referencia_externa
+                          ? `#${pedido.referencia_externa}`
+                          : `#${pedido.id}`}
+                        {" - "}
+                        {pedido.cliente_nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+
+              <label className="flex items-start gap-2 rounded-lg border border-line bg-app/40 px-3 py-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={consumoPorRango}
+                  onChange={(event) => setConsumoPorRango(event.target.checked)}
+                  disabled={guardando}
+                  className="mt-0.5 h-4 w-4 rounded border-line text-brand focus:ring-brand/30"
+                />
+                <span>
+                  Consumo por rango
+                  <span className="mt-0.5 block text-xs text-muted">
+                    El costo del envase se reparte entre los pedidos del rango.
+                  </span>
+                </span>
+              </label>
 
               <div className="flex justify-end gap-2 pt-1">
                 <button

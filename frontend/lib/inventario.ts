@@ -8,6 +8,7 @@ export type InventarioMaterial = {
   stock_minimo: number;
   stock_bajo: boolean;
   alerta: boolean;
+  consumo_por_rango?: boolean;
 };
 
 export type InventarioListResponse = {
@@ -29,6 +30,8 @@ export type InventarioMovimientoResponse = {
       costo_total: number;
       motivo: string;
       pedido_id: number | null;
+      pedido_hasta_id: number | null;
+      es_consumo_rango: boolean;
     };
     material: {
       id: number;
@@ -59,7 +62,9 @@ export type InventarioHistorialMovimiento = {
   costo_unitario: number;
   costo_total: number;
   motivo: string;
+  es_consumo_rango: boolean;
   pedido: InventarioPedidoResumen | null;
+  pedido_hasta: InventarioPedidoResumen | null;
   usuario: InventarioUsuarioResumen | null;
 };
 
@@ -72,6 +77,7 @@ export type InventarioHistorialData = {
     stock_minimo: number;
     stock_bajo: boolean;
     costo_promedio?: number;
+    consumo_por_rango?: boolean;
   };
   movimientos: InventarioHistorialMovimiento[];
 };
@@ -109,6 +115,8 @@ export type InventarioOrdenTrabajoData = {
     unidad_medida: string;
   };
   pedido: InventarioPedidoResumen | null;
+  pedido_hasta: InventarioPedidoResumen | null;
+  es_consumo_rango: boolean;
   solicitante: string;
   almacenero: string;
   ceo: string;

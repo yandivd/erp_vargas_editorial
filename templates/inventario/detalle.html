@@ -66,7 +66,17 @@
                     <td>${{ mov.costo_total|floatformat:2 }}</td>
                     <td>
                         {{ mov.motivo }}
-                        {% if mov.pedido %}
+                        {% if mov.es_consumo_rango %}
+                            <br><small>
+                                Rango:
+                                <a href="{% url 'pedidos:detalle' mov.pedido.id %}">#{{ mov.pedido.referencia_externa|default:mov.pedido.id }}</a>
+                                {% if mov.pedido_hasta %}
+                                    – <a href="{% url 'pedidos:detalle' mov.pedido_hasta.id %}">#{{ mov.pedido_hasta.referencia_externa|default:mov.pedido_hasta.id }}</a>
+                                {% else %}
+                                    (abierto)
+                                {% endif %}
+                            </small>
+                        {% elif mov.pedido %}
                             <br><small><a href="{% url 'pedidos:detalle' mov.pedido.id %}">Ver Pedido #{{ mov.pedido.id }}</a></small>
                         {% endif %}
                     </td>

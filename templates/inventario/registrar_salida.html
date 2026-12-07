@@ -22,14 +22,31 @@
                     <span class="input-group-text">{{ material.unidad_medida }}</span>
                 </div>
             </div>
-            <div class="col-md-8">
-                <label class="form-label fw-bold">Pedido (Opcional)</label>
+            <div class="col-md-4">
+                <label class="form-label fw-bold">Pedido inicial (Opcional)</label>
                 <select name="pedido_id" class="form-select">
                     <option value="">— Sin pedido asociado —</option>
                     {% for p in pedidos %}
                     <option value="{{ p.id }}">#{{ p.referencia_externa|default:p.id }} - {{ p.libro.titulo|truncatechars:40 }}</option>
                     {% endfor %}
                 </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-bold">Pedido final (Opcional)</label>
+                <select name="pedido_hasta_id" class="form-select">
+                    <option value="">— Abierto / sin rango —</option>
+                    {% for p in pedidos %}
+                    <option value="{{ p.id }}">#{{ p.referencia_externa|default:p.id }} - {{ p.libro.titulo|truncatechars:40 }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="consumo_por_rango" id="consumo-por-rango" {% if material.consumo_por_rango %}checked{% endif %}>
+                    <label class="form-check-label" for="consumo-por-rango">
+                        Consumo por rango (el costo se reparte entre los pedidos del rango)
+                    </label>
+                </div>
             </div>
             <div class="col-12">
                 <label class="form-label fw-bold">Motivo / Nota</label>
