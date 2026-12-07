@@ -9,6 +9,7 @@ import {
   MessageCircle,
   ShieldCheck,
   ShoppingCart,
+  X,
 } from "lucide-react";
 import CatalogoNavbar from "@/components/catalogos/CatalogoNavbar";
 import { fetchCatalogoLibro, type LibroPublico } from "@/lib/catalogos";
@@ -105,6 +106,8 @@ export default function CheckoutPage() {
     useState<Formulario>(FORMULARIO_INICIAL);
   const [formError, setFormError] = useState<string | null>(null);
   const [enviado, setEnviado] = useState(false);
+  const [mostrarAclaraciones, setMostrarAclaraciones] = useState(false);
+  const [aceptoCondiciones, setAceptoCondiciones] = useState(false);
   const [tarifasVersion, setTarifasVersion] = useState(0);
 
   useEffect(() => {
@@ -115,6 +118,21 @@ export default function CheckoutPage() {
       }
     });
   }, []);
+
+  useEffect(() => {
+    if (!mostrarAclaraciones) {
+      return;
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMostrarAclaraciones(false);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mostrarAclaraciones]);
 
   useEffect(() => {
     const c = new AbortController();
@@ -333,7 +351,17 @@ export default function CheckoutPage() {
 
     guardarDatosCliente(formulario);
     setFormError(null);
+    setAceptoCondiciones(false);
+    setMostrarAclaraciones(true);
+  }
+
+  function handleConfirmarWhatsApp() {
+    if (!aceptoCondiciones) {
+      return;
+    }
+
     setEnviado(true);
+    setMostrarAclaraciones(false);
 
     const url = `https://wa.me/${WHATSAPP_NUMERO}?text=${encodeURIComponent(
       construirMensaje(),
@@ -374,7 +402,7 @@ export default function CheckoutPage() {
         </p>
         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p className="font-semibold">Condiciones de pago</p>
-          <p className="mt-1">El ANTICIPO puede ser depositado en efectivo o transferencia, pero el saldo restante debe ser pagado en efectivo junto con la mensajeria en caso de requerirla</p>
+          <p className="mt-1">Solo la mitad del anticipo puede pagarse por transferencia. La otra parte debe pagarse en efectivo al momento de la entrega.</p>
         </div>
       </header>
 
@@ -751,17 +779,122 @@ export default function CheckoutPage() {
               </button>
 
               <p className="text-center text-xs text-muted">
-                El anticipo puede pagarse en efectivo o transferencia; el saldo
-                restante se entrega en efectivo{" "}
+                Solo la mitad del anticipo puede pagarse por transferencia. La
+                otra parte debe pagarse en efectivo al momento de la entrega
                 {formulario.recogerEnLocal
-                  ? "al recoger el pedido en el local."
-                  : "a la mensajería al recibir el pedido."}
+                  ? " en el local."
+                  : " a la mensajería."}
               </p>
             </form>
           </section>
         </div>
       )}
       </div>
+
+      {mostrarAclaraciones ? (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/60 p-4 sm:items-center"
+          role="presentation"
+          onClick={() => setMostrarAclaraciones(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="aclaraciones-title"
+            className="my-auto w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+              <div>
+                <h2
+                  id="aclaraciones-title"
+                  className="text-lg font-extrabold text-ink"
+                >
+                  Aclaraciones antes de confirmar
+                </h2>
+                <p className="mt-0.5 text-sm text-muted">
+                  Lee y acepta las condiciones de encargo para continuar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMostrarAclaraciones(false)}
+                aria-label="Cerrar aclaraciones"
+                className="rounded-full p-1.5 text-muted transition hover:bg-slate-100 hover:text-ink"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-3 px-5 py-4">
+              <div className="rounded-lg border border-line bg-slate-50 p-4">
+                <p className="text-base font-bold text-ink">
+                  Tiempo de confección
+                </p>
+                <p className="mt-1 text-base leading-relaxed text-ink">
+                  El pedido tarda 4 semanas en ser confeccionado.
+                </p>
+              </div>
+              <div className="rounded-lg border border-line bg-slate-50 p-4">
+                <p className="text-base font-bold text-ink">Comunicación</p>
+                <p className="mt-1 text-base leading-relaxed text-ink">
+                  Una vez listo, nos comunicaremos contigo para coordinar la
+                  entrega.
+                </p>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <p className="text-base font-bold text-ink">
+                  Política de pago
+                </p>
+                <p className="mt-1 text-base leading-relaxed text-ink">
+                  Solo el anticipo (50% del pedido) puede ser por transferencia. La
+                  otra parte debe pagarse en efectivo junto con la mensajería en caso
+                  de requerirla al momento de la entrega.
+                </p>
+              </div>
+            </div>
+
+            <div className="border-t border-line px-5 py-4">
+              <label
+                htmlFor="acepto-condiciones"
+                className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 transition hover:bg-slate-50"
+              >
+                <input
+                  id="acepto-condiciones"
+                  type="checkbox"
+                  checked={aceptoCondiciones}
+                  onChange={(event) =>
+                    setAceptoCondiciones(event.target.checked)
+                  }
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-brand"
+                />
+                <span className="text-sm font-semibold text-ink">
+                  He leído y acepto las condiciones de encargo
+                </span>
+              </label>
+
+              <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => setMostrarAclaraciones(false)}
+                  className="inline-flex items-center justify-center rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-slate-50"
+                >
+                  Volver
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmarWhatsApp}
+                  disabled={!aceptoCondiciones}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                >
+                  <MessageCircle className="h-5 w-5" aria-hidden="true" />
+                  Aceptar y continuar por WhatsApp
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
