@@ -1773,8 +1773,48 @@ class OficinaBriefingTests(TestCase):
 
         self.assertEqual(salida['rol'], 'CFO')
         self.assertEqual(salida['mensaje'], 'Puedes retirar 91302 CUP.')
+        self.assertEqual(salida['modo'], 'ia')
+        self.assertIsNone(salida['error_ia'])
         self.assertIn('CFO', capturado['system'])
         self.assertIn('retirar', capturado['user'])
+
+    def test_chat_fallback_expone_el_motivo(self):
+        def falla(*_args, **_kwargs):
+            raise ErrorOficina(
+                'sin red', codigo='red', detalle='timed out'
+            )
+
+        with patch('core.oficina._recopilar_datos', return_value=self._datos()), \
+                patch('core.oficina._llamar_openrouter', side_effect=falla):
+            salida = generar_respuesta_oficina('¿Cuanto puedo retirar?')
+
+        self.assertEqual(salida['rol'], 'CFO')
+        self.assertEqual(salida['modo'], 'fallback')
+        self.assertIn('No se pudo conectar con OpenRouter', salida['error_ia'])
+        self.assertEqual(salida['error_detalle'], 'timed out')
+        self.assertNotIn('Analisis automatico:', salida['mensaje'])
+
+    def test_fallback_ceo_no_repite_prefijo(self):
+        def falla(*_args, **_kwargs):
+            raise ErrorOficina('sin red', codigo='red', detalle='timed out')
+
+        with patch('core.oficina._recopilar_datos', return_value=self._datos()), \
+                patch('core.oficina._llamar_openrouter', side_effect=falla):
+            salida = generar_respuesta_oficina('¿Como va el negocio?')
+
+        self.assertEqual(salida['rol'], 'CEO')
+        self.assertEqual(salida['modo'], 'fallback')
+        self.assertEqual(salida['mensaje'].count('Analisis automatico:'), 0)
+        self.assertIn('Liquidez', salida['mensaje'])
+
+    def test_llamar_openrouter_sin_clave_reporta_config(self):
+        from core.oficina import _llamar_openrouter
+
+        with patch.dict('os.environ', {'OPENROUTER_API_KEY': ''}):
+            with self.assertRaises(ErrorOficina) as contexto:
+                _llamar_openrouter('sistema', 'usuario')
+
+        self.assertEqual(contexto.exception.codigo, 'config')
 
     def test_chat_enruta_operaciones_y_marketing(self):
         def rol_para(pregunta):
@@ -1810,7 +1850,13 @@ class OficinaBriefingTests(TestCase):
         )
         cliente = APIClient()
         cliente.force_authenticate(user=usuario)
-        salida = {'rol': 'CFO', 'mensaje': 'Respuesta de prueba'}
+        salida = {
+            'rol': 'CFO',
+            'mensaje': 'Respuesta de prueba',
+            'modo': 'ia',
+            'error_ia': None,
+            'error_detalle': None,
+        }
         with patch(
             'api.v1.views.generar_respuesta_oficina', return_value=salida
         ):

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AlertTriangle, Send, Sparkles } from "lucide-react";
+import { AlertTriangle, RefreshCw, Send, Sparkles } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type {
   OficinaHistorialItem,
@@ -68,32 +68,62 @@ export default function ChatOficina() {
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avisoIA, setAvisoIA] = useState<{
+    mensaje: string;
+    detalle: string | null;
+  } | null>(null);
+  const [ultimaPregunta, setUltimaPregunta] = useState<string | null>(null);
   const finRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     finRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [mensajes, enviando]);
 
-  async function enviar(pregunta: string) {
-    const contenido = pregunta.trim();
-    if (!contenido || enviando) {
-      return;
-    }
-
-    const historial: OficinaHistorialItem[] = mensajes
+  function construirHistorial(base: MensajeChat[]): OficinaHistorialItem[] {
+    return base
       .filter((mensaje) => mensaje.id !== BIENVENIDA.id)
       .map((mensaje) => ({
         role: mensaje.autor === "usuario" ? "user" : "assistant",
         content: mensaje.texto,
         rol: mensaje.rol,
       }));
+  }
 
-    setMensajes((actuales) => [
-      ...actuales,
-      { id: nuevoId(), autor: "usuario", texto: contenido },
-    ]);
+  async function enviar(pregunta: string, reintentar = false) {
+    const contenido = (reintentar ? ultimaPregunta ?? "" : pregunta).trim();
+    if (!contenido || enviando) {
+      return;
+    }
+
+    let baseHistorial = mensajes;
+    if (reintentar) {
+      const sinUltimaRespuesta = [...mensajes];
+      if (
+        sinUltimaRespuesta.length &&
+        sinUltimaRespuesta[sinUltimaRespuesta.length - 1].autor === "agente"
+      ) {
+        sinUltimaRespuesta.pop();
+      }
+      baseHistorial = [...sinUltimaRespuesta];
+      if (
+        baseHistorial.length &&
+        baseHistorial[baseHistorial.length - 1].autor === "usuario"
+      ) {
+        baseHistorial.pop();
+      }
+      setMensajes(sinUltimaRespuesta);
+    } else {
+      setMensajes((actuales) => [
+        ...actuales,
+        { id: nuevoId(), autor: "usuario", texto: contenido },
+      ]);
+    }
+
+    const historial = construirHistorial(baseHistorial);
+    setUltimaPregunta(contenido);
     setTexto("");
     setError(null);
+    setAvisoIA(null);
     setEnviando(true);
 
     try {
@@ -101,6 +131,15 @@ export default function ChatOficina() {
         method: "POST",
         body: JSON.stringify({ mensaje: contenido, historial }),
       });
+
+      if (respuesta.modo === "fallback") {
+        setAvisoIA({
+          mensaje:
+            respuesta.error_ia ??
+            "La IA no está disponible en este momento.",
+          detalle: respuesta.error_detalle ?? null,
+        });
+      }
 
       setMensajes((actuales) => [
         ...actuales,
@@ -198,6 +237,29 @@ export default function ChatOficina() {
         <div className="flex items-start gap-2 border-t border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
+        </div>
+      ) : null}
+
+      {avisoIA ? (
+        <div className="flex flex-wrap items-start gap-2 border-t border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="min-w-[12rem] flex-1">
+            <p className="font-medium">{avisoIA.mensaje}</p>
+            {avisoIA.detalle ? (
+              <p className="mt-1 text-xs text-amber-700">{avisoIA.detalle}</p>
+            ) : null}
+          </div>
+          {ultimaPregunta ? (
+            <button
+              type="button"
+              onClick={() => void enviar(ultimaPregunta, true)}
+              disabled={enviando}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reintentar
+            </button>
+          ) : null}
         </div>
       ) : null}
 
