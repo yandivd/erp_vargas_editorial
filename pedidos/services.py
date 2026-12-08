@@ -3,6 +3,7 @@ import re
 import unicodedata
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
 from clientes.models import Cliente
+from clientes.services import ServicioFidelidad
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Max
@@ -955,8 +956,6 @@ class ServicioPedido:
                 notas=notas or 'Venta en tienda',
             )
 
-            from clientes.services import ServicioFidelidad
-
             ServicioFidelidad.registrar_compra(pedido)
 
         return resultado
@@ -1027,12 +1026,13 @@ class ServicioPedido:
         if nuevo_estado.nombre == 'Entregado':
             pedido.fecha_entrega_real = timezone.now()
 
-        if (
-            pedido.referencia_externa is None
-            and estado_anterior is not None
+        desde_por_confirmar = (
+            estado_anterior is not None
             and estado_anterior.nombre == 'Por Confirmar'
             and nuevo_estado.nombre == 'Pendiente a impresión'
-        ):
+        )
+
+        if desde_por_confirmar and pedido.referencia_externa is None:
             pedido.referencia_externa = ServicioPedido.siguiente_referencia_externa()
 
         pedido.save()
@@ -1044,6 +1044,9 @@ class ServicioPedido:
             usuario=usuario,
             notas=notas
         )
+
+        if desde_por_confirmar:
+            ServicioFidelidad.registrar_compra(pedido)
 
         # Acciones automáticas
         if nuevo_estado.nombre == 'Pendiente a Cantos Pintados':

@@ -2,10 +2,14 @@ from decimal import Decimal
 from io import StringIO
 from unittest.mock import patch
 
+from clientes.models import Cliente, EventoFidelidad, TarjetaFidelidad
+from clientes.services import ServicioFidelidad
+from core.models import Parametro
 from django.core.management import call_command
 from django.test import TestCase
 
-from pedidos.models import Book
+from pedidos.models import Book, Estado, Pedido
+from pedidos.services import ServicioPedido
 
 
 class ActualizarPreciosCommandTests(TestCase):
@@ -62,3 +66,92 @@ class ActualizarPreciosCommandTests(TestCase):
         libro.refresh_from_db()
         self.assertEqual(libro.precio_usd, Decimal('1.2'))
         self.assertEqual(libro.precio, Decimal('0'))
+
+
+class ConfirmarPedidoWebFidelidadTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.estado_por_confirmar = Estado.objects.create(nombre='Por Confirmar')
+        cls.estado_pendiente = Estado.objects.create(nombre='Pendiente a impresión')
+        cls.libro = Book.objects.create(
+            titulo='Libro fidelidad web',
+            paginas=100,
+            precio=Decimal('1000'),
+        )
+        Parametro.objects.update_or_create(
+            clave='fidelidad_sellos_meta',
+            defaults={'valor': 2, 'descripcion': 'test'},
+        )
+        Parametro.objects.update_or_create(
+            clave='fidelidad_bono_monto',
+            defaults={'valor': 100, 'descripcion': 'test'},
+        )
+        Parametro.objects.update_or_create(
+            clave='fidelidad_dias_expiracion',
+            defaults={'valor': 30, 'descripcion': 'test'},
+        )
+
+    def _pedido(self, cliente, cantidad=1):
+        return Pedido.objects.create(
+            cliente=cliente,
+            libro=self.libro,
+            estado=self.estado_por_confirmar,
+            cantidad=cantidad,
+            precio_venta=Decimal('1000') * cantidad,
+        )
+
+    def test_pedido_por_confirmar_crea_tarjeta_y_suma_sellos(self):
+        cliente = Cliente.objects.create(nombre='Cliente web', telefono='5350000000')
+        pedido = self._pedido(cliente)
+
+        ServicioPedido.cambiar_estado(
+            pedido,
+            'Pendiente a impresión',
+            usuario='test',
+        )
+
+        tarjeta = TarjetaFidelidad.objects.get(cliente=cliente)
+        self.assertEqual(tarjeta.sellos, 1)
+        pedido.refresh_from_db()
+        self.assertTrue(pedido.sellos_fidelidad_otorgados)
+        self.assertIsNotNone(pedido.referencia_externa)
+
+    def test_segundo_pedido_reutiliza_tarjeta_y_otorga_bono(self):
+        cliente = Cliente.objects.create(nombre='Cliente web', telefono='5350000001')
+        primero = self._pedido(cliente)
+        ServicioPedido.cambiar_estado(
+            primero,
+            'Pendiente a impresión',
+            usuario='test',
+        )
+        segundo = self._pedido(cliente)
+        ServicioPedido.cambiar_estado(
+            segundo,
+            'Pendiente a impresión',
+            usuario='test',
+        )
+
+        tarjeta = TarjetaFidelidad.objects.get(cliente=cliente)
+        self.assertEqual(tarjeta.sellos, 2)
+        self.assertEqual(tarjeta.bono_saldo, Decimal('100'))
+        self.assertTrue(
+            EventoFidelidad.objects.filter(
+                tarjeta=tarjeta,
+                tipo=EventoFidelidad.Tipo.OTORGAMIENTO,
+                pedido=segundo,
+            ).exists()
+        )
+
+    def test_reintento_no_duplica_sellos(self):
+        cliente = Cliente.objects.create(nombre='Cliente web', telefono='5350000002')
+        pedido = self._pedido(cliente)
+        ServicioPedido.cambiar_estado(
+            pedido,
+            'Pendiente a impresión',
+            usuario='test',
+        )
+
+        ServicioFidelidad.registrar_compra(pedido)
+
+        tarjeta = TarjetaFidelidad.objects.get(cliente=cliente)
+        self.assertEqual(tarjeta.sellos, 1)
