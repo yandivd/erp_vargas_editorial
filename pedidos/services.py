@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
 from clientes.models import Cliente
 from django.utils import timezone
 from django.db import transaction
+from django.db.models import Max
 from core.models import Parametro
 from core.ubicaciones import MUNICIPIOS_POR_PROVINCIA
 from .models import (
@@ -449,6 +450,17 @@ class ServicioPedido:
         if estado is None:
             raise ValueError('No existe el estado "Pendiente a impresión".')
         return estado
+
+    @staticmethod
+    def siguiente_referencia_externa():
+        """Referencia externa que sigue al último pedido del taller.
+
+        Los pedidos web entran como "Por Confirmar" sin referencia. Al pasar a
+        producción se les asigna el número consecutivo siguiente, evitando
+        colisiones con cualquier referencia ya usada.
+        """
+        ultima = Pedido.objects.aggregate(ultima=Max('referencia_externa'))['ultima']
+        return (int(ultima) + 1) if ultima is not None else 1
 
     @staticmethod
     def _normalizar_telefono(telefono):
@@ -1014,6 +1026,15 @@ class ServicioPedido:
         pedido.estado = nuevo_estado
         if nuevo_estado.nombre == 'Entregado':
             pedido.fecha_entrega_real = timezone.now()
+
+        if (
+            pedido.referencia_externa is None
+            and estado_anterior is not None
+            and estado_anterior.nombre == 'Por Confirmar'
+            and nuevo_estado.nombre == 'Pendiente a impresión'
+        ):
+            pedido.referencia_externa = ServicioPedido.siguiente_referencia_externa()
+
         pedido.save()
 
         HistorialEstado.objects.create(
