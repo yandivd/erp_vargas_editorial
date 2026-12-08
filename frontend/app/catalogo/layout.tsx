@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import ChatWidget from '@/components/catalogos/ChatWidget';
 
 // Dominio base para construir la URL absoluta de la imagen
 const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://erp-vargas-editorial.vercel.app';
@@ -36,5 +37,10 @@ export default function CatalogoLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <ChatWidget />
+    </>
+  );
 }
