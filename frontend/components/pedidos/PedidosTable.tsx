@@ -219,7 +219,9 @@ export default function PedidosTable({
     setMessage(null);
     try {
       const monto = Number(pedido.anticipo_requerido || 0);
-      await apiFetch(`pedidos/${pedido.id}/confirmar-pago`, {
+      const respuesta = await apiFetch<{
+        pedido?: { referencia_externa?: number | null };
+      }>(`pedidos/${pedido.id}/confirmar-pago`, {
         method: "POST",
         body: JSON.stringify({
           metodo: "EFECTIVO",
@@ -227,13 +229,15 @@ export default function PedidosTable({
           monto_usd: 0,
         }),
       });
+      const referencia =
+        respuesta?.pedido?.referencia_externa ?? pedido.referencia_externa ?? pedido.id;
       const texto = mensajeConfirmacion(pedido);
       try {
         await navigator.clipboard.writeText(texto);
-        setMessage({ type: "success", text: `Pedido #${pedido.referencia_externa ?? pedido.id} confirmado. Mensaje copiado al portapapeles.` });
+        setMessage({ type: "success", text: `Pedido #${referencia} confirmado. Mensaje copiado al portapapeles.` });
       } catch {
         window.prompt("Pedido confirmado. Copia este mensaje para el cliente:", texto);
-        setMessage({ type: "success", text: `Pedido #${pedido.referencia_externa ?? pedido.id} confirmado.` });
+        setMessage({ type: "success", text: `Pedido #${referencia} confirmado.` });
       }
       router.refresh();
     } catch (e) {

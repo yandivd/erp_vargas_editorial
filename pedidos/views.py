@@ -4,8 +4,7 @@ from decimal import Decimal, InvalidOperation
 import json
 
 from django.db import transaction
-from django.db.models import Q, Count, Sum, F, IntegerField, Prefetch
-from django.db.models.functions import Cast
+from django.db.models import Q, Count, Sum, F, Prefetch
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib import messages
 from django.http import HttpResponse, JsonResponse
@@ -162,13 +161,7 @@ class NuevoPedidoForm(forms.Form):
 # ============================================================
 def _siguiente_referencia():
     """Devuelve el siguiente número de referencia_externa (mayor + 1)."""
-    ultima = Pedido.objects.filter(
-        referencia_externa__regex=r'^\d+$'
-    ).annotate(
-        ref_num=Cast('referencia_externa', output_field=IntegerField())
-    ).order_by('-ref_num').values_list('ref_num', flat=True).first()
-
-    return (ultima + 1) if ultima else 1
+    return ServicioPedido.siguiente_referencia_externa()
 
 
 def _obtener_pedidos_filtrados(request, solo_entregados=False):
