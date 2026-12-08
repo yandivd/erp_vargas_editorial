@@ -255,6 +255,18 @@ def _incremento_por_precio_base(precio_base, incrementos):
         return incrementos['medio']
     return incrementos['alto']
 
+def _precio_por_acabados(precio_base_cup, paginas, lleva_cantos_tintados=False, lleva_esquineros=False):
+    precio = Decimal(str(precio_base_cup or 0))
+    # Regla de negocio: cantos pintados incluyen esquineros
+    if lleva_cantos_tintados:
+        lleva_esquineros = True
+    if lleva_cantos_tintados:
+        precio += _incremento_por_precio_base(precio, INCREMENTO_CANTOS_TINTADOS)
+    elif lleva_esquineros:
+        precio += _incremento_por_precio_base(precio, INCREMENTO_ESQUINEROS)
+    return redondear_cup_50(precio)
+
+
 
 # ============================================================
 # COSTEADOR
@@ -409,6 +421,162 @@ def obtener_ganancia_promedio(parametros=None, tasa_cambio=None):
 # SERVICIO DE PEDIDOS
 # ============================================================
 class ServicioPedido:
+    @staticmethod
+    def obtener_o_crear_estado_por_confirmar():
+        estado, _ = Estado.objects.get_or_create(
+            nombre='Por Confirmar',
+            defaults={
+                'color': '#f59e0b',
+                'orden': 0,
+                'es_final': False,
+                'activo': True,
+            },
+        )
+        cambios = []
+        if estado.es_final:
+            estado.es_final = False
+            cambios.append('es_final')
+        if not estado.activo:
+            estado.activo = True
+            cambios.append('activo')
+        if cambios:
+            estado.save(update_fields=cambios)
+        return estado
+
+    @staticmethod
+    def obtener_estado_pendiente_impresion():
+        estado = Estado.objects.filter(nombre='Pendiente a impresión').first()
+        if estado is None:
+            raise ValueError('No existe el estado "Pendiente a impresión".')
+        return estado
+
+    @staticmethod
+    def _normalizar_telefono(telefono):
+        return ''.join(ch for ch in str(telefono or '') if ch.isdigit())
+
+    @staticmethod
+    def _buscar_cliente_por_telefono(telefono):
+        digits = ServicioPedido._normalizar_telefono(telefono)
+        if len(digits) < 6:
+            return None
+        qs = Cliente.objects.all().order_by('id')
+        for cliente in qs:
+            cd = ServicioPedido._normalizar_telefono(cliente.telefono)
+            if not cd:
+                continue
+            if cd == digits or (len(digits) >= 8 and len(cd) >= 8 and cd[-8:] == digits[-8:]):
+                return cliente
+        return None
+
+    @staticmethod
+    def _upsert_lead_checkout(*, nombre, telefono, interes, notas=''):
+        from clientes.models import Lead
+        digits = ServicioPedido._normalizar_telefono(telefono)
+        lead = None
+        if len(digits) >= 6:
+            candidatos = Lead.objects.exclude(
+                estado__in=[Lead.ESTADO_CONVERTIDO, Lead.ESTADO_PERDIDO]
+            ).order_by('-fecha_actualizacion', '-id')
+            for candidato in candidatos:
+                cd = ServicioPedido._normalizar_telefono(candidato.telefono)
+                if not cd:
+                    continue
+                if cd == digits or (len(digits) >= 8 and len(cd) >= 8 and cd[-8:] == digits[-8:]):
+                    lead = candidato
+                    break
+        if lead is None:
+            lead = Lead.objects.create(
+                nombre=nombre or '',
+                telefono=telefono or '',
+                via_contacto=Lead.VIA_WEB,
+                estado=Lead.ESTADO_INTERESADO,
+                interes=interes or '',
+                notas=notas or '',
+            )
+            return lead
+
+        campos = []
+        if nombre and not (lead.nombre or '').strip():
+            lead.nombre = nombre
+            campos.append('nombre')
+        if telefono and not (lead.telefono or '').strip():
+            lead.telefono = telefono
+            campos.append('telefono')
+        if interes:
+            nuevo_interes = interes.strip()
+            actual = (lead.interes or '').strip()
+            if nuevo_interes and nuevo_interes not in actual:
+                lead.interes = f'{actual}; {nuevo_interes}'.strip('; ').strip()
+                campos.append('interes')
+        if lead.estado in (Lead.ESTADO_NUEVO, Lead.ESTADO_CONTACTADO):
+            lead.estado = Lead.ESTADO_INTERESADO
+            campos.append('estado')
+        if notas:
+            nota_nueva = notas.strip()
+            actual = (lead.notas or '').strip()
+            if nota_nueva and nota_nueva not in actual:
+                lead.notas = f'{actual}\n{nota_nueva}'.strip()
+                campos.append('notas')
+        if campos:
+            campos.append('fecha_actualizacion')
+            lead.save(update_fields=list(dict.fromkeys(campos)))
+        return lead
+
+    @staticmethod
+    def _notificar_pedido_por_confirmar(pedidos, *, cliente_nombre, telefono, total_cup, mensaje_cliente=''):
+        import json
+        import os
+        import urllib.request
+        from django.core.mail import send_mail
+        from django.conf import settings
+
+        lineas = []
+        for p in pedidos:
+            libro = getattr(p, 'libro', None)
+            titulo = getattr(libro, 'titulo', f'Pedido #{p.id}')
+            lineas.append(f'- #{p.id} {titulo} x{p.cantidad} ({p.precio_venta} CUP)')
+        texto = (
+            'Nuevo pedido por confirmar\n'
+            f'Cliente: {cliente_nombre or "-"}\n'
+            f'Teléfono: {telefono or "-"}\n'
+            f'Total: {total_cup} CUP\n'
+            f'Pedidos: {len(pedidos)}\n' + '\n'.join(lineas)
+        )
+        if mensaje_cliente:
+            texto += f"\n\nMensaje cliente:\n{mensaje_cliente}"
+
+        token = os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()
+        chat_id = os.environ.get('TELEGRAM_CHAT_ID', '').strip()
+        if token and chat_id:
+            try:
+                payload = json.dumps({'chat_id': chat_id, 'text': texto}).encode('utf-8')
+                req = urllib.request.Request(
+                    f'https://api.telegram.org/bot{token}/sendMessage',
+                    data=payload,
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                urllib.request.urlopen(req, timeout=8)
+            except Exception:
+                logger.exception('No se pudo enviar notificación Telegram de pedido por confirmar')
+
+        destinatario = (
+            os.environ.get('PEDIDOS_NOTIFICACION_EMAIL', '').strip()
+            or os.environ.get('NOTIFICACION_EMAIL', '').strip()
+            or getattr(settings, 'DEFAULT_FROM_EMAIL', '').strip()
+        )
+        if destinatario and '@' in destinatario:
+            try:
+                send_mail(
+                    subject='Nuevo pedido por confirmar',
+                    message=texto,
+                    from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None) or destinatario,
+                    recipient_list=[destinatario],
+                    fail_silently=True,
+                )
+            except Exception:
+                logger.exception('No se pudo enviar notificación por correo de pedido por confirmar')
+
 
     @staticmethod
     def _estado(nombre):
@@ -530,6 +698,197 @@ class ServicioPedido:
             ServicioPedido.crear_servicio_cantos_pintados(pedido)
         elif tipo == 'ENCUADERNADO':
             ServicioPedido.crear_servicio_encuadernado(pedido)
+
+    @staticmethod
+    def crear_pedido_por_confirmar(*, cliente_nombre, telefono, provincia='', municipio='', direccion='', notas='', items=None, mensaje_cliente=''):
+        """Crea pedido(s) públicos en estado Por Confirmar sin tocar caja ni inventario."""
+        from core.services import tasa_cambio
+
+        items = list(items or [])
+        if not items:
+            raise ValueError('El carrito está vacío.')
+        nombre = (cliente_nombre or '').strip()
+        telefono = (telefono or '').strip()
+        if not nombre or not telefono:
+            raise ValueError('Nombre y teléfono son obligatorios.')
+
+        provincia = (provincia or '').strip()
+        municipio = (municipio or '').strip()
+        direccion = (direccion or '').strip()
+        if municipio and not provincia:
+            provincia = provincia_para_municipio(municipio) or ''
+        if provincia and provincia not in MUNICIPIOS_POR_PROVINCIA:
+            raise ValueError('Provincia inválida.')
+        if municipio and provincia and municipio not in MUNICIPIOS_POR_PROVINCIA.get(provincia, []):
+            raise ValueError('El municipio no pertenece a la provincia seleccionada.')
+
+        estado = ServicioPedido.obtener_o_crear_estado_por_confirmar()
+        tasa, _ = tasa_cambio()
+        tasa = Decimal(str(tasa or 0))
+        if tasa <= 0:
+            tasa = TASA_USD_RECOMENDADA
+
+        with transaction.atomic():
+            cliente = ServicioPedido._buscar_cliente_por_telefono(telefono)
+            if cliente is None:
+                cliente = Cliente.objects.create(
+                    nombre=nombre,
+                    telefono=telefono,
+                    direccion=direccion,
+                    provincia=provincia,
+                    municipio=municipio,
+                )
+            else:
+                campos = []
+                if nombre and not (cliente.nombre or '').strip():
+                    cliente.nombre = nombre; campos.append('nombre')
+                if telefono and not (cliente.telefono or '').strip():
+                    cliente.telefono = telefono; campos.append('telefono')
+                if direccion and not (cliente.direccion or '').strip():
+                    cliente.direccion = direccion; campos.append('direccion')
+                if provincia and not (cliente.provincia or '').strip():
+                    cliente.provincia = provincia; campos.append('provincia')
+                if municipio and not (cliente.municipio or '').strip():
+                    cliente.municipio = municipio; campos.append('municipio')
+                if campos:
+                    cliente.save(update_fields=campos)
+
+            pedidos = []
+            interes_partes = []
+            for item in items:
+                libro_id = item.get('libro_id')
+                cantidad = int(item.get('cantidad') or 1)
+                if cantidad <= 0:
+                    raise ValueError('La cantidad debe ser mayor que cero.')
+                libro = Book.objects.filter(pk=libro_id, disponible=True, oculto_catalogo=False).first()
+                if libro is None:
+                    raise ValueError('Uno de los libros del carrito no está disponible.')
+
+                lleva_cantos_tintados = bool(item.get('cantos_pintados'))
+                lleva_esquineros = bool(item.get('esquineros')) or lleva_cantos_tintados
+                precio_usd = Decimal(str(libro.precio_usd or 0))
+                precio_base = (precio_usd * tasa).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+                precio_base = redondear_cup_50(precio_base)
+                precio_unitario = _precio_por_acabados(precio_base, libro.paginas or 0, lleva_cantos_tintados, lleva_esquineros)
+                precio_venta = (Decimal(str(precio_unitario)) * cantidad).quantize(Decimal('0.01'))
+
+                anticipo_requerido = (precio_venta / Decimal('2')).quantize(Decimal('0.01'))
+                pedido = Pedido.objects.create(
+                    cliente=cliente,
+                    libro=libro,
+                    cantidad=cantidad,
+                    lleva_cantos_tintados=lleva_cantos_tintados,
+                    lleva_esquineros=lleva_esquineros,
+                    precio_usd=precio_usd,
+                    tasa_cambio_pedido=tasa,
+                    precio_venta=precio_venta,
+                    anticipo_requerido=anticipo_requerido,
+                    anticipo_recibido=Decimal('0'),
+                    saldo_pendiente=precio_venta,
+                    estado=estado,
+                    direccion_entrega=direccion,
+                    telefono_entrega=telefono,
+                    notas=(notas or '').strip(),
+                    es_historico=False,
+                )
+                pedido.calcular_fecha_entrega()
+                pedido.save(update_fields=['fecha_entrega_prometida'])
+                HistorialEstado.objects.create(
+                    pedido=pedido,
+                    estado_anterior=None,
+                    estado_nuevo=estado,
+                    usuario='web',
+                    notas='Pedido creado desde checkout web (por confirmar)',
+                )
+                pedidos.append(pedido)
+                interes_partes.append(f'{libro.titulo} x{cantidad}')
+
+            total = sum((p.precio_venta for p in pedidos), Decimal('0'))
+            interes = '; '.join(interes_partes)[:255]
+            notas_lead = f'Checkout web. Total {total} CUP. {notas or ""}'.strip()
+            lead = ServicioPedido._upsert_lead_checkout(
+                nombre=nombre,
+                telefono=telefono,
+                interes=interes,
+                notas=notas_lead,
+            )
+
+        # Notificación fuera de la atomicidad principal de negocio; falla no rompe creación.
+        try:
+            ServicioPedido._notificar_pedido_por_confirmar(
+                pedidos,
+                cliente_nombre=nombre,
+                telefono=telefono,
+                total_cup=total,
+                mensaje_cliente=mensaje_cliente,
+            )
+        except Exception:
+            logger.exception('Error notificando pedido por confirmar')
+
+        return {'pedidos': pedidos, 'cliente': cliente, 'lead': lead, 'total_cup': total}
+
+    @staticmethod
+    def confirmar_pago_pedido(pedido, *, metodo='EFECTIVO', monto_cup=0, monto_usd=0, tasa_aplicada=None, usuario=''):
+        from finanzas.services import ServicioFinanzas
+        from clientes.models import Lead
+
+        with transaction.atomic():
+            pedido = Pedido.objects.select_for_update().select_related('cliente', 'libro', 'estado').get(pk=pedido.pk)
+            if not pedido.estado or pedido.estado.nombre != 'Por Confirmar':
+                raise ValueError('Solo se pueden confirmar pedidos en estado "Por Confirmar".')
+
+            estado_destino = ServicioPedido.obtener_estado_pendiente_impresion()
+            monto_cup = Decimal(str(monto_cup or 0))
+            monto_usd = Decimal(str(monto_usd or 0))
+            resultado_pago = None
+            if monto_cup > 0 or monto_usd > 0:
+                resultado_pago = ServicioFinanzas.registrar_pago_mixto(
+                    pedido=pedido,
+                    monto_cup=monto_cup,
+                    monto_usd=monto_usd,
+                    tasa_aplicada=tasa_aplicada,
+                    metodo=metodo,
+                    categoria='ANTICIPO_CLIENTE',
+                    permitir_vuelto=True,
+                )
+
+            ServicioPedido.cambiar_estado(
+                pedido,
+                estado_destino.nombre,
+                usuario=usuario,
+                notas='Pago confirmado desde panel (pedido web)',
+            )
+
+            if pedido.cliente_id:
+                ServicioPedido._upsert_lead_checkout(
+                    nombre=pedido.cliente.nombre,
+                    telefono=pedido.cliente.telefono,
+                    interes=(pedido.libro.titulo if pedido.libro_id else ''),
+                    notas='Pago confirmado; lead convertido.',
+                )
+                # Marcar convertido explícitamente
+                digits = ServicioPedido._normalizar_telefono(pedido.cliente.telefono)
+                if digits:
+                    for lead in Lead.objects.exclude(estado=Lead.ESTADO_CONVERTIDO).order_by('-fecha_actualizacion', '-id'):
+                        cd = ServicioPedido._normalizar_telefono(lead.telefono)
+                        if cd and (cd == digits or (len(digits) >= 8 and len(cd) >= 8 and cd[-8:] == digits[-8:])):
+                            lead.estado = Lead.ESTADO_CONVERTIDO
+                            lead.cliente = pedido.cliente
+                            lead.fecha_conversion = timezone.now()
+                            lead.save(update_fields=['estado', 'cliente', 'fecha_conversion', 'fecha_actualizacion'])
+
+            pedido.refresh_from_db()
+            return pedido, resultado_pago
+
+    @staticmethod
+    def limpiar_pedidos_por_confirmar(dias=5):
+        limite = timezone.now() - timedelta(days=int(dias))
+        qs = Pedido.objects.filter(estado__nombre='Por Confirmar', fecha_pedido__lt=limite)
+        ids = list(qs.values_list('id', flat=True))
+        count = qs.count()
+        if count:
+            qs.delete()
+        return {'eliminados': count, 'ids': ids}
 
     @staticmethod
     def vender_stock(

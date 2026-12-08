@@ -31,7 +31,7 @@ from pedidos.services import (
 from proveedores.models import Proveedor
 
 
-ESTADOS_NO_TALLER = ('Entregado', 'En Stock', 'Cancelado')
+ESTADOS_NO_TALLER = ('Entregado', 'En Stock', 'Cancelado', 'Por Confirmar')
 
 DENOMINACIONES_BILLETES = (
     20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 3, 1,
@@ -161,6 +161,65 @@ class EstadoParaleloSerializer(serializers.Serializer):
 
 class ProcesarLomosSerializer(serializers.Serializer):
     texto = serializers.CharField(allow_blank=True)
+
+class CheckoutItemSerializer(serializers.Serializer):
+    libro_id = serializers.IntegerField(min_value=1)
+    cantidad = serializers.IntegerField(min_value=1, max_value=50, default=1)
+    esquineros = serializers.BooleanField(required=False, default=False)
+    cantos_pintados = serializers.BooleanField(required=False, default=False)
+
+
+class CheckoutPublicoSerializer(serializers.Serializer):
+    nombre = serializers.CharField(max_length=200)
+    telefono = serializers.CharField(max_length=50)
+    provincia = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
+    municipio = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
+    direccion = serializers.CharField(required=False, allow_blank=True, default='')
+    notas = serializers.CharField(required=False, allow_blank=True, default='')
+    mensaje_cliente = serializers.CharField(required=False, allow_blank=True, default='')
+    items = CheckoutItemSerializer(many=True, allow_empty=False)
+
+    def validate_nombre(self, value):
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('El nombre es obligatorio.')
+        return value
+
+    def validate_telefono(self, value):
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('El teléfono es obligatorio.')
+        return value
+
+
+class ConfirmarPagoPedidoSerializer(serializers.Serializer):
+    metodo = serializers.ChoiceField(
+        choices=MovimientoCaja.METODO_CHOICES,
+        default='EFECTIVO',
+        required=False,
+    )
+    monto_cup = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal('0'),
+        default=Decimal('0'),
+        required=False,
+    )
+    monto_usd = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        min_value=Decimal('0'),
+        default=Decimal('0'),
+        required=False,
+    )
+    tasa_aplicada = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=4,
+        min_value=Decimal('0.0001'),
+        required=False,
+        allow_null=True,
+    )
+
 
 
 class RegistrarAnticipoSerializer(serializers.Serializer):

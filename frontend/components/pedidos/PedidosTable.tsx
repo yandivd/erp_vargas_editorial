@@ -36,6 +36,7 @@ import {
 type PedidosTableProps = {
   pedidos: PedidoListItem[];
   estados: EstadoPedido[];
+  porConfirmar?: boolean;
 };
 
 type Message = {
@@ -46,6 +47,7 @@ type Message = {
 export default function PedidosTable({
   pedidos,
   estados,
+  porConfirmar = false,
 }: PedidosTableProps) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<number>>(
@@ -56,6 +58,7 @@ export default function PedidosTable({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
+  const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
 
   const selectedCount = selectedIds.size;
@@ -193,6 +196,53 @@ export default function PedidosTable({
     }
   }
 
+  function mensajeConfirmacion(pedido: PedidoListItem): string {
+    const anticipo = Math.round(Number(pedido.anticipo_requerido || 0));
+    const total = Math.round(Number(pedido.precio_venta || 0));
+    const saldo = Math.max(0, total - anticipo);
+    return [
+      `Hola ${pedido.cliente_nombre || ""}, confirmamos la recepción del anticipo de su pedido.`.trim(),
+      "",
+      `Libro: ${pedido.libro_titulo}`,
+      `Anticipo recibido: ${anticipo} CUP`,
+      `Saldo pendiente al entregar: ${saldo} CUP`,
+      "",
+      "Su pedido ya pasó a producción. Le avisaremos cuando esté listo para la entrega.",
+    ].join("\n");
+  }
+
+  async function confirmarPago(pedido: PedidoListItem) {
+    if (confirmandoId) return;
+    const ok = window.confirm(`¿Confirmar pago/anticipo del pedido #${pedido.referencia_externa ?? pedido.id}? Pasará a "Pendiente a impresión".`);
+    if (!ok) return;
+    setConfirmandoId(pedido.id);
+    setMessage(null);
+    try {
+      const monto = Number(pedido.anticipo_requerido || 0);
+      await apiFetch(`pedidos/${pedido.id}/confirmar-pago`, {
+        method: "POST",
+        body: JSON.stringify({
+          metodo: "EFECTIVO",
+          monto_cup: monto > 0 ? monto : 0,
+          monto_usd: 0,
+        }),
+      });
+      const texto = mensajeConfirmacion(pedido);
+      try {
+        await navigator.clipboard.writeText(texto);
+        setMessage({ type: "success", text: `Pedido #${pedido.referencia_externa ?? pedido.id} confirmado. Mensaje copiado al portapapeles.` });
+      } catch {
+        window.prompt("Pedido confirmado. Copia este mensaje para el cliente:", texto);
+        setMessage({ type: "success", text: `Pedido #${pedido.referencia_externa ?? pedido.id} confirmado.` });
+      }
+      router.refresh();
+    } catch (e) {
+      setMessage({ type: "warning", text: e instanceof Error ? e.message : "No se pudo confirmar el pago." });
+    } finally {
+      setConfirmandoId(null);
+    }
+  }
+
   return (
     <div>
       {selectedCount > 0 ? (
@@ -261,21 +311,23 @@ export default function PedidosTable({
               </th>
               <SortableHeader sortKey="ref" label="Ref." isDefault />
               <SortableHeader sortKey="cliente" label="Cliente" />
+              <th className={thClass}>Ubicación</th>
               <SortableHeader sortKey="libro" label="Libro" />
               <th className={thClass}>Acabados</th>
               <SortableHeader sortKey="estado" label="Estado" />
               <SortableHeader sortKey="fecha_pedido" label="Creado" defaultDirection="desc" />
-              <SortableHeader sortKey="entrega" label="Entrega est." />
-              <SortableHeader sortKey="saldo" label="Saldo" align="right" defaultDirection="desc" />
-              <th className={thClass}>
-                <span className="sr-only">Acciones</span>
-              </th>
+              <SortableHeader sortKey="entrega" label="Entrega estimada" />
+              <SortableHeader sortKey="saldo" label="Saldo pendiente" align="right" defaultDirection="desc" />
+              <th className={thClass}>Opciones</th>
             </tr>
           </thead>
           <tbody>
             {pedidos.map((pedido) => {
               const selected = selectedIds.has(pedido.id);
               const referencia = pedido.referencia_externa ?? pedido.id;
+              const ubicacion = [pedido.cliente_municipio, pedido.cliente_provincia]
+                .filter(Boolean)
+                .join(", ");
 
               return (
                 <tr
@@ -305,6 +357,9 @@ export default function PedidosTable({
                     <div className="font-semibold text-ink">
                       {pedido.cliente_nombre}
                     </div>
+                  </td>
+                  <td className={tdClass}>
+                    <div className="text-sm text-ink">{ubicacion || "—"}</div>
                   </td>
                   <td className={tdClass}>
                     <div className="font-medium text-ink">
@@ -359,7 +414,7 @@ export default function PedidosTable({
                   </td>
                   <td className={`${tdClass} text-right`}>
                     <div
-                      className={`font-bold ${
+                      className={`font-semibold ${
                         Number(pedido.saldo_pendiente) > 0
                           ? "text-amber-600"
                           : "text-emerald-600"
@@ -367,18 +422,28 @@ export default function PedidosTable({
                     >
                       {money(pedido.saldo_pendiente)}
                     </div>
-                    <div className="text-[0.72rem] text-muted">
-                      Anticipo {money(pedido.anticipo_recibido)}
-                    </div>
                   </td>
-                  <td className={`${tdClass} text-right`}>
-                    <Link
-                      href={`/pedidos/${pedido.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-muted transition hover:border-brand hover:bg-blue-50 hover:text-brand"
-                    >
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                      Ver
-                    </Link>
+                  <td className={tdClass}>
+                    <div className="flex items-center gap-2">
+                      {porConfirmar ? (
+                        <button
+                          type="button"
+                          onClick={() => confirmarPago(pedido)}
+                          disabled={confirmandoId === pedido.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
+                        >
+                          {confirmandoId === pedido.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+                          Confirmar pago
+                        </button>
+                      ) : null}
+                      <Link
+                        href={`/pedidos/${pedido.id}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-ink transition hover:border-brand hover:bg-blue-50 hover:text-brand"
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        Ver
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               );

@@ -77,6 +77,7 @@ urlpatterns = [
     ),
     path('retiros-utilidades/', views.retiros_utilidades, name='retiros_utilidades'),
     path('catalogo/', views.catalogo, name='catalogo'),
+    path('catalogo/checkout/', views.checkout_publico, name='catalogo_checkout'),
     path(
         'catalogo/libros/<int:pk>/recomendaciones/',
         views.catalogo_recomendaciones,

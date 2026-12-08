@@ -81,9 +81,9 @@
                                 <i class="bi bi-pencil-square"></i>
                             </button>
 
-                            <a href="{% url 'proveedores:pagar_servicio' s.id %}" class="btn btn-sm btn-outline-success" title="Pagar">
+                            <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalPagar-{{ s.id }}" title="Pagar">
                                 <i class="bi bi-cash"></i>
-                            </a>
+                            </button>
                             {% endif %}
                         </td>
                     </tr>
@@ -99,7 +99,7 @@
     </div>
 </form>
 
-<!-- MODALES DE EDICIÓN -->
+<!-- MODALES DE EDICIÓN / PAGO -->
 {% for s in servicios %}
     {% if s.estado != 'PAGADO' %}
     <div class="modal fade" id="modalMonto-{{ s.id }}" tabindex="-1">
@@ -129,6 +129,43 @@
             </form>
         </div>
     </div>
+
+    <div class="modal fade" id="modalPagar-{{ s.id }}" tabindex="-1">
+        <div class="modal-dialog modal-sm modal-dialog-centered">
+            <form method="post" action="{% url 'proveedores:pagar_servicio' s.id %}">
+                {% csrf_token %}
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header bg-success text-white py-2">
+                        <h6 class="modal-title"><i class="bi bi-cash"></i> Pagar servicio</h6>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <p class="small text-muted mb-2">
+                            Pedido #{{ s.pedido.referencia_externa|default:s.pedido.id }} - {{ s.pedido.libro.titulo }}<br>
+                            <strong>Proveedor:</strong> {{ s.proveedor.nombre }}
+                        </p>
+                        <div class="d-flex justify-content-between small mb-3">
+                            <span class="text-muted">Deuda:</span>
+                            <strong>${{ s.monto|floatformat:2 }}</strong>
+                        </div>
+                        <label class="form-label small fw-bold">Monto entregado:</label>
+                        <div class="input-group input-group-lg">
+                            <span class="input-group-text bg-light">$</span>
+                            <input type="number" name="monto_pagado" class="form-control fw-bold text-success monto-pagado-input" min="{{ s.monto }}" step="0.01" value="{{ s.monto }}" data-deuda="{{ s.monto }}" data-target="propina-{{ s.id }}" required>
+                        </div>
+                        <div class="form-text">Si pagas de más, la diferencia se registra como propina/gasto.</div>
+                        <div class="alert alert-warning py-2 px-3 mt-3 mb-0 small d-flex justify-content-between">
+                            <span>Propina:</span>
+                            <strong id="propina-{{ s.id }}">$0.00</strong>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light p-2">
+                        <button type="submit" class="btn btn-success w-100 fw-bold">Confirmar pago</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
     {% endif %}
 {% endfor %}
 
@@ -141,9 +178,22 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
-                <p class="mb-3">Vas a pagar <strong id="modalCantidad">0</strong> servicio(s) por un total de:</p>
-                <h2 class="text-danger text-center mb-4">$<span id="modalTotal">0.00</span></h2>
-                <div class="alert alert-warning d-flex justify-content-between align-items-center mb-0">
+                <p class="mb-3">Vas a pagar <strong id="modalCantidad">0</strong> servicio(s).</p>
+                <div class="d-flex justify-content-between mb-2">
+                    <span class="text-muted">Deuda seleccionada:</span>
+                    <strong>$<span id="modalTotal">0.00</span></strong>
+                </div>
+                <label class="form-label small fw-bold">Monto entregado:</label>
+                <div class="input-group input-group-lg mb-2">
+                    <span class="input-group-text bg-light">$</span>
+                    <input type="number" id="modalMontoPagado" class="form-control fw-bold text-danger" min="0" step="0.01" value="0.00">
+                </div>
+                <div class="form-text">Si entregas más, la diferencia se registra como propina/gasto.</div>
+                <div class="alert alert-warning d-flex justify-content-between align-items-center mt-3 mb-0">
+                    <span><i class="bi bi-gift"></i> Propina:</span>
+                    <strong id="modalPropina">$0.00</strong>
+                </div>
+                <div class="alert alert-secondary d-flex justify-content-between align-items-center mt-2 mb-0">
                     <span><i class="bi bi-wallet2"></i> Saldo actual en caja:</span>
                     <strong>${{ saldo_caja|floatformat:2 }}</strong>
                 </div>
@@ -186,6 +236,23 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Saldo en caja pasado desde el servidor
     const saldoCaja = parseFloat('{{ saldo_caja|floatformat:2 }}'.replace(',', '.')) || 0;
+    let totalSeleccionado = 0;
+
+    function actualizarModalPago() {
+        const input = document.getElementById('modalMontoPagado');
+        let pagado = parseFloat(input.value || 0);
+        if (isNaN(pagado) || pagado < totalSeleccionado) {
+            pagado = totalSeleccionado;
+            input.value = totalSeleccionado.toFixed(2);
+        }
+        const propina = pagado - totalSeleccionado;
+        document.getElementById('modalPropina').textContent = '$' + propina.toFixed(2);
+        const saldoDespues = saldoCaja - pagado;
+        const saldoDespuesEl = document.getElementById('modalSaldoDespues');
+        saldoDespuesEl.textContent = '$' + saldoDespues.toFixed(2);
+        saldoDespuesEl.classList.remove('text-danger', 'text-success');
+        saldoDespuesEl.classList.add(saldoDespues < 0 ? 'text-danger' : 'text-success');
+    }
 
     if (btnPagar) {
         btnPagar.addEventListener('click', function () {
@@ -196,38 +263,55 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
 
-            // Calcular total leyendo data-monto
-            let total = 0;
+            totalSeleccionado = 0;
             checks.forEach(cb => {
-                total += parseFloat(cb.dataset.monto || 0);
+                totalSeleccionado += parseFloat(cb.dataset.monto || 0);
             });
 
-            // Llenar el modal
             document.getElementById('modalCantidad').textContent = checks.length;
-            document.getElementById('modalTotal').textContent = total.toFixed(2);
-
-            const saldoDespues = saldoCaja - total;
-            const saldoDespuesEl = document.getElementById('modalSaldoDespues');
-            saldoDespuesEl.textContent = '$' + saldoDespues.toFixed(2);
-            saldoDespuesEl.classList.remove('text-danger', 'text-success');
-            saldoDespuesEl.classList.add(saldoDespues < 0 ? 'text-danger' : 'text-success');
-
+            document.getElementById('modalTotal').textContent = totalSeleccionado.toFixed(2);
+            const input = document.getElementById('modalMontoPagado');
+            input.min = totalSeleccionado.toFixed(2);
+            input.value = totalSeleccionado.toFixed(2);
+            actualizarModalPago();
             modal.show();
         });
     }
 
+    const montoPagadoInput = document.getElementById('modalMontoPagado');
+    if (montoPagadoInput) {
+        montoPagadoInput.addEventListener('input', actualizarModalPago);
+    }
+
     if (btnConfirmar) {
         btnConfirmar.addEventListener('click', function () {
+            actualizarModalPago();
+            let hidden = formLote.querySelector('input[name="monto_pagado"]');
+            if (!hidden) {
+                hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.name = 'monto_pagado';
+                formLote.appendChild(hidden);
+            }
+            hidden.value = document.getElementById('modalMontoPagado').value;
             btnConfirmar.disabled = true;
             btnConfirmar.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Procesando...';
-            
-            // Enviar el formulario al endpoint de pago masivo
-            const formData = new FormData(formLote);
-            // Cambiar el action al endpoint de pago
             formLote.action = "{% url 'proveedores:pagar_lote' %}";
             formLote.submit();
         });
     }
+
+    document.querySelectorAll('.monto-pagado-input').forEach((input) => {
+        const target = document.getElementById(input.dataset.target);
+        const deuda = parseFloat(input.dataset.deuda || 0);
+        const render = () => {
+            const pagado = parseFloat(input.value || 0);
+            const propina = Math.max(0, pagado - deuda);
+            if (target) target.textContent = '$' + propina.toFixed(2);
+        };
+        input.addEventListener('input', render);
+        render();
+    });
 });
 </script>
 {% endblock %}

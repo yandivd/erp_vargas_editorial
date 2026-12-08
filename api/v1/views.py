@@ -115,6 +115,8 @@ from .serializers import (
     PedidoDetailV1Serializer,
     PedidoListV1Serializer,
     ProcesarLomosSerializer,
+    CheckoutPublicoSerializer,
+    ConfirmarPagoPedidoSerializer,
     ProveedorV1Serializer,
     RegistrarAnticipoSerializer,
     RegistrarArqueoSerializer,
@@ -645,6 +647,61 @@ def catalogo(request):
 def catalogo_libro(request, pk):
     libro = get_object_or_404(Book, pk=pk, oculto_catalogo=False)
     return Response({'ok': True, 'data': _libro_publico_data(libro, request)})
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def checkout_publico(request):
+    serializer = CheckoutPublicoSerializer(data=request.data)
+    if not serializer.is_valid():
+        return Response(
+            {
+                'ok': False,
+                'error': _primer_error_serializer(serializer.errors),
+                'details': serializer.errors,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    data = serializer.validated_data
+    try:
+        resultado = ServicioPedido.crear_pedido_por_confirmar(
+            cliente_nombre=data['nombre'],
+            telefono=data['telefono'],
+            provincia=data.get('provincia', ''),
+            municipio=data.get('municipio', ''),
+            direccion=data.get('direccion', ''),
+            notas=data.get('notas', ''),
+            items=data.get('items', []),
+            mensaje_cliente=data.get('mensaje_cliente', ''),
+        )
+    except ValueError as error:
+        return Response(
+            {'ok': False, 'error': str(error)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except Exception:
+        logger.exception('Error creando pedido por confirmar desde checkout público')
+        return Response(
+            {
+                'ok': False,
+                'error': 'No se pudo registrar el pedido. Inténtalo de nuevo.',
+            },
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    pedidos = resultado['pedidos']
+    return Response(
+        {
+            'ok': True,
+            'data': {
+                'pedido_ids': [p.id for p in pedidos],
+                'total_cup': float(resultado['total_cup']),
+                'estado': 'Por Confirmar',
+            },
+        },
+        status=status.HTTP_201_CREATED,
+    )
 
 
 TEMA_DECORACION_MAP = {'1': 'navidad', '2': 'halloween', '0': 'ninguno'}
@@ -1736,7 +1793,7 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
     }
 
     def get_serializer_class(self):
-        if self.action in ('retrieve', 'cambiar_estado', 'registrar_anticipo'):
+        if self.action in ('retrieve', 'cambiar_estado', 'registrar_anticipo', 'confirmar_pago'):
             return PedidoDetailV1Serializer
         return PedidoListV1Serializer
 
@@ -2417,6 +2474,37 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                 'vuelto_cup': float(resultado['vuelto_cup']),
             },
         }, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], url_path='confirmar-pago')
+    def confirmar_pago(self, request, pk=None):
+        pedido = self.get_object()
+        serializer = ConfirmarPagoPedidoSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(
+                {'ok': False, 'error': _primer_error_serializer(serializer.errors)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        datos = serializer.validated_data
+        try:
+            pedido, resultado_pago = ServicioPedido.confirmar_pago_pedido(
+                pedido,
+                metodo=datos.get('metodo') or 'EFECTIVO',
+                monto_cup=datos.get('monto_cup') or Decimal('0'),
+                monto_usd=datos.get('monto_usd') or Decimal('0'),
+                tasa_aplicada=datos.get('tasa_aplicada'),
+                usuario=request.user.username,
+            )
+        except ValueError as error:
+            return Response(
+                {'ok': False, 'error': str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        payload = {'pedido': self.get_serializer(pedido).data}
+        if resultado_pago:
+            mov = resultado_pago.get('movimiento')
+            payload['movimiento_id'] = mov.id if mov else None
+            payload['total_cup'] = float(resultado_pago.get('total_cup') or 0)
+        return Response({'ok': True, 'data': payload})
 
 
 

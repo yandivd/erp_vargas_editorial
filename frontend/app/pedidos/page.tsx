@@ -27,6 +27,7 @@ type PageProps = {
     en_taller?: string;
     orden?: string;
     estancados?: string;
+    por_confirmar?: string;
   }>;
 };
 
@@ -36,6 +37,7 @@ type PedidosContentProps = {
   enTaller: boolean;
   orden: string;
   estancados: boolean;
+  porConfirmar: boolean;
   page: number;
 };
 
@@ -45,9 +47,10 @@ export default async function PedidosPage({ searchParams }: PageProps) {
   const estado = (params.estado ?? "").trim();
   const estancados =
     params.estancados === "true" || params.estancados === "1";
+  const porConfirmar = params.por_confirmar === "true" || params.por_confirmar === "1";
   const enTaller = params.en_taller
     ? params.en_taller !== "false" && params.en_taller !== "0"
-    : !estancados;
+    : !estancados && !porConfirmar;
   const orden = (params.orden ?? "").trim();
   const parsedPage = Number(params.page ?? "1");
   const page =
@@ -55,12 +58,13 @@ export default async function PedidosPage({ searchParams }: PageProps) {
 
   return (
     <div>
-      <PageHeader enTaller={enTaller} estancados={estancados} />
+      <PageHeader enTaller={enTaller} estancados={estancados} porConfirmar={porConfirmar} />
       <ViewTabs
-        enTaller={enTaller}
+        enTaller={enTaller && !porConfirmar}
         search={search}
         orden={orden}
         estancados={estancados}
+        porConfirmar={porConfirmar}
       />
 
       {estancados ? (
@@ -75,14 +79,20 @@ export default async function PedidosPage({ searchParams }: PageProps) {
           </Link>
         </div>
       ) : null}
+      {porConfirmar ? (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <strong>Pedidos por confirmar.</strong> Creados desde la web; confírmalos cuando llegue el anticipo. Se eliminan automáticamente a los 5 días.
+        </div>
+      ) : null}
 
       <Suspense fallback={<PedidosContentSkeleton />}>
         <PedidosContent
           search={search}
           estado={estado}
-          enTaller={enTaller}
+          enTaller={enTaller && !porConfirmar}
           orden={orden}
           estancados={estancados}
+          porConfirmar={porConfirmar}
           page={page}
         />
       </Suspense>
@@ -96,6 +106,7 @@ async function PedidosContent({
   enTaller,
   orden,
   estancados,
+  porConfirmar,
   page,
 }: PedidosContentProps) {
   const query = new URLSearchParams();
@@ -104,7 +115,9 @@ async function PedidosContent({
   if (search) {
     query.set("search", search);
   }
-  if (estado) {
+  if (porConfirmar) {
+    query.set("estado", "Por Confirmar");
+  } else if (estado) {
     query.set("estado", estado);
   }
   if (enTaller) {
@@ -154,11 +167,13 @@ async function PedidosContent({
         <div className="mb-4 flex justify-end">
           <div className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-muted">
             <span className="font-bold text-ink">{pagination.count}</span>{" "}
-            {estancados
-              ? "pedidos estancados"
-              : enTaller
-                ? "en taller"
-                : `resultado${pagination.count === 1 ? "" : "s"}`}
+            {porConfirmar
+              ? "por confirmar"
+              : estancados
+                ? "pedidos estancados"
+                : enTaller
+                  ? "en taller"
+                  : `resultado${pagination.count === 1 ? "" : "s"}`}
           </div>
         </div>
       ) : null}
@@ -166,10 +181,11 @@ async function PedidosContent({
       <PedidosFilters
         estados={estados}
         initialSearch={search}
-        initialEstado={estado}
+        initialEstado={porConfirmar ? "Por Confirmar" : estado}
         enTaller={enTaller}
         initialOrden={orden}
         estancados={estancados}
+        porConfirmar={porConfirmar}
       />
 
       <section className="rounded-xl border border-line bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.02)] md:p-6">
@@ -177,32 +193,37 @@ async function PedidosContent({
           <div className="flex flex-col items-center justify-center px-4 py-12 text-center text-muted">
             <SearchX className="mb-3 h-10 w-10 text-slate-300" aria-hidden="true" />
             <p className="font-semibold text-ink">
-              {estancados
-                ? "No hay pedidos estancados con estos filtros"
-                : enTaller
-                  ? "No hay pedidos en taller con estos filtros"
-                  : "No encontramos pedidos"}
+              {porConfirmar
+                ? "No hay pedidos por confirmar"
+                : estancados
+                  ? "No hay pedidos estancados con estos filtros"
+                  : enTaller
+                    ? "No hay pedidos en taller con estos filtros"
+                    : "No encontramos pedidos"}
             </p>
             <p className="mt-1 text-sm">
-              {estancados
-                ? "Todos los pedidos activos han avanzado en los últimos 5 días."
-                : enTaller
-                  ? "Prueba con otro estado del taller o limpia la búsqueda."
-                  : "Ajusta la búsqueda o el filtro de estado."}
+              {porConfirmar
+                ? "Cuando un cliente confirme desde la web, aparecerá aquí."
+                : estancados
+                  ? "Todos los pedidos activos han avanzado en los últimos 5 días."
+                  : enTaller
+                    ? "Prueba con otro estado del taller o limpia la búsqueda."
+                    : "Ajusta la búsqueda o el filtro de estado."}
             </p>
           </div>
         ) : (
           <>
-            <PedidosTable pedidos={pedidos} estados={estados} />
+            <PedidosTable pedidos={pedidos} estados={estados} porConfirmar={porConfirmar} />
 
             {pagination ? (
               <PedidosPagination
                 pagination={pagination}
                 search={search}
-                estado={estado}
+                estado={porConfirmar ? "Por Confirmar" : estado}
                 enTaller={enTaller}
                 orden={orden}
                 estancados={estancados}
+                porConfirmar={porConfirmar}
               />
             ) : null}
           </>
@@ -215,9 +236,11 @@ async function PedidosContent({
 function PageHeader({
   enTaller = false,
   estancados = false,
+  porConfirmar = false,
 }: {
   enTaller?: boolean;
   estancados?: boolean;
+  porConfirmar?: boolean;
 }) {
   return (
     <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -227,11 +250,13 @@ function PageHeader({
           Pedidos
         </h1>
         <p className="mt-1 text-sm text-muted">
-          {estancados
-            ? "Pedidos activos con más de 5 días sin avanzar de estado."
-            : enTaller
-              ? "Pedidos activos en producción, desde impresión hasta encuadernado."
-              : "Órdenes del taller, anticipos y estado de producción."}
+          {porConfirmar
+            ? "Pedidos web pendientes de confirmación de pago."
+            : estancados
+              ? "Pedidos activos con más de 5 días sin avanzar de estado."
+              : enTaller
+                ? "Pedidos activos en producción, desde impresión hasta encuadernado."
+                : "Órdenes del taller, anticipos y estado de producción."}
         </p>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -247,11 +272,13 @@ function ViewTabs({
   search,
   orden,
   estancados,
+  porConfirmar,
 }: {
   enTaller: boolean;
   search: string;
   orden: string;
   estancados: boolean;
+  porConfirmar: boolean;
 }) {
   const params = new URLSearchParams();
   if (search) {
@@ -272,6 +299,11 @@ function ViewTabs({
   todosParams.set("en_taller", "false");
   const todosQuery = todosParams.toString();
 
+  const confirmarParams = new URLSearchParams(params);
+  confirmarParams.set("en_taller", "false");
+  confirmarParams.set("por_confirmar", "true");
+  const confirmarQuery = confirmarParams.toString();
+
   const baseClass =
     "inline-flex items-center rounded-lg px-4 py-2 text-sm font-semibold transition";
   const activeClass = "bg-brand text-white shadow-sm";
@@ -281,15 +313,22 @@ function ViewTabs({
     <div className="mb-4 inline-flex rounded-xl border border-line bg-white p-1 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.02)]">
       <Link
         href={`/pedidos?${tallerQuery}`}
-        className={`${baseClass} ${enTaller ? activeClass : inactiveClass}`}
-        aria-current={enTaller ? "page" : undefined}
+        className={`${baseClass} ${enTaller && !porConfirmar ? activeClass : inactiveClass}`}
+        aria-current={enTaller && !porConfirmar ? "page" : undefined}
       >
         En Taller
       </Link>
       <Link
+        href={`/pedidos?${confirmarQuery}`}
+        className={`${baseClass} ${porConfirmar ? activeClass : inactiveClass}`}
+        aria-current={porConfirmar ? "page" : undefined}
+      >
+        Por Confirmar
+      </Link>
+      <Link
         href={`/pedidos?${todosQuery}`}
-        className={`${baseClass} ${enTaller ? inactiveClass : activeClass}`}
-        aria-current={enTaller ? undefined : "page"}
+        className={`${baseClass} ${!enTaller && !porConfirmar ? activeClass : inactiveClass}`}
+        aria-current={!enTaller && !porConfirmar ? "page" : undefined}
       >
         Todos
       </Link>

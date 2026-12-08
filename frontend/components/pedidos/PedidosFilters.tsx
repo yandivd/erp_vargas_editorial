@@ -16,6 +16,7 @@ type PedidosFiltersProps = {
   enTaller: boolean;
   initialOrden: string;
   estancados: boolean;
+  porConfirmar?: boolean;
 };
 
 export default function PedidosFilters({
@@ -25,6 +26,7 @@ export default function PedidosFilters({
   enTaller,
   initialOrden,
   estancados,
+  porConfirmar = false,
 }: PedidosFiltersProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -48,12 +50,15 @@ export default function PedidosFilters({
     if (nextSearch.trim()) {
       params.set("search", nextSearch.trim());
     }
-    if (nextEstado) {
+    if (nextEstado && !porConfirmar) {
       params.set("estado", nextEstado);
     }
     params.set("en_taller", enTaller ? "true" : "false");
     if (estancados) {
       params.set("estancados", "true");
+    }
+    if (porConfirmar) {
+      params.set("por_confirmar", "true");
     }
     if (nextOrden) {
       params.set("orden", nextOrden);
@@ -123,7 +128,8 @@ export default function PedidosFilters({
               id="pedido-estado"
               value={estado}
               onChange={(event) => setEstado(event.target.value)}
-              className="w-full appearance-none rounded-lg border border-line bg-white py-2 pl-9 pr-8 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
+              disabled={porConfirmar}
+              className="w-full appearance-none rounded-lg border border-line bg-white py-2 pl-9 pr-8 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
             >
               <option value="">
                 {enTaller ? "Todos los estados del taller" : "Todos los estados"}
