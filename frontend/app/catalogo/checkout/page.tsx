@@ -12,12 +12,15 @@ import {
   X,
 } from "lucide-react";
 import CatalogoNavbar from "@/components/catalogos/CatalogoNavbar";
-import { fetchCatalogoLibro, type LibroPublico } from "@/lib/catalogos";
+import { fetchCatalogoLibro, crearPedidoPublico, type LibroPublico } from "@/lib/catalogos";
 import { WHATSAPP_NUMERO } from "@/lib/contacto";
 import { money } from "@/lib/format";
 import { PROVINCIAS, municipiosDe } from "@/lib/lugares";
-import { costoMensajeriaDe, setTarifasMensajeria } from "@/lib/mensajeria";
-import { apiFetch } from "@/lib/api";
+import {
+  costoMensajeriaDe,
+  fetchTarifasMensajeria,
+  setTarifasMensajeria,
+} from "@/lib/mensajeria";
 import { escribirCarrito, precioItemCup, precioItemUsd, useCarrito, useFavoritos } from "@/lib/tienda";
 
 const DIRECCION_LOCAL = "Calle 55 e/ 40 y 42 No 4008 Artemisa, Artemisa";
@@ -136,8 +139,11 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     const c = new AbortController();
-    apiFetch<{ tarifas: { municipio: string; costo: number }[] }>("configuracion/mensajeria", { signal: c.signal })
-      .then((d) => { setTarifasMensajeria(d.tarifas || []); setTarifasVersion((v) => v + 1); })
+    fetchTarifasMensajeria(c.signal)
+      .then((tarifas) => {
+        setTarifasMensajeria(tarifas);
+        setTarifasVersion((v) => v + 1);
+      })
       .catch(() => undefined);
     return () => c.abort();
   }, []);
@@ -380,10 +386,7 @@ export default function CheckoutPage() {
           cantos_pintados: item.cantosPintados,
         })),
       };
-      const data = await apiFetch<{ pedido_ids: number[]; total_cup: number }>("catalogo/checkout/", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      const data = await crearPedidoPublico(payload);
       setPedidoCreado({ ids: data.pedido_ids || [], total: Number(data.total_cup || totalAPagar) });
       setEnviado(true);
       setMostrarAclaraciones(false);
