@@ -650,8 +650,13 @@ class ServicioFinanzas:
         )
     
     @staticmethod
-    def pagar_proveedor(servicio_externo, metodo='EFECTIVO'):
-        """Paga un servicio externo (portada, encuadernado)."""
+    def pagar_proveedor(servicio_externo, metodo='EFECTIVO', monto_pagado=None):
+        """Paga un servicio externo. Si se paga de más, registra la diferencia como propina."""
+        monto_pagado = servicio_externo.monto if monto_pagado is None else Decimal(str(monto_pagado))
+        if monto_pagado < servicio_externo.monto:
+            raise ValueError('El monto pagado no puede ser menor que la deuda del servicio.')
+
+        propina = (monto_pagado - servicio_externo.monto).quantize(Decimal('0.01'))
         mov = MovimientoCaja.objects.create(
             tipo='EGRESO',
             categoria='PAGO_PROVEEDOR',
@@ -661,6 +666,17 @@ class ServicioFinanzas:
             pedido=servicio_externo.pedido,
             proveedor=servicio_externo.proveedor
         )
+
+        if propina > 0:
+            MovimientoCaja.objects.create(
+                tipo='EGRESO',
+                categoria='GASTO_OPERATIVO',
+                monto=propina,
+                metodo=metodo,
+                concepto=f'Propina por pago a proveedor - {servicio_externo.proveedor.nombre} (Pedido #{servicio_externo.pedido_id}, pagado ${monto_pagado:.2f} de ${servicio_externo.monto:.2f})',
+                pedido=servicio_externo.pedido,
+                proveedor=servicio_externo.proveedor,
+            )
         
         servicio_externo.estado = 'PAGADO'
         servicio_externo.fecha_pago = timezone.now()

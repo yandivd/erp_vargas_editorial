@@ -59,13 +59,25 @@ def pagar_servicio(request, pk):
     servicio = get_object_or_404(ServicioExterno, pk=pk)
     
     if request.method == 'POST' and servicio.estado != 'PAGADO':
+        monto_pagado_raw = (request.POST.get('monto_pagado') or '').strip()
+        try:
+            monto_pagado = Decimal(monto_pagado_raw) if monto_pagado_raw else servicio.monto
+        except Exception:
+            messages.error(request, 'El monto pagado no es válido.')
+            return redirect('proveedores:cuentas_por_pagar')
+
+        if monto_pagado < servicio.monto:
+            messages.error(request, 'El monto pagado no puede ser menor que la deuda del servicio.')
+            return redirect('proveedores:cuentas_por_pagar')
+
+        propina = (monto_pagado - servicio.monto).quantize(Decimal('0.01'))
         with transaction.atomic():
-            # 1. Marcamos como pagado
             servicio.estado = 'PAGADO'
             servicio.fecha_pago = timezone.now()
+            if not servicio.fecha_recepcion:
+                servicio.fecha_recepcion = timezone.now()
             servicio.save()
-            
-            # 2. Registramos la salida de dinero en caja
+
             MovimientoCaja.objects.create(
                 tipo='EGRESO',
                 categoria='PAGO_PROVEEDOR',
@@ -74,11 +86,24 @@ def pagar_servicio(request, pk):
                 proveedor=servicio.proveedor,
                 pedido=servicio.pedido
             )
-                        # Verificar si el lote se completa
+
+            if propina > 0:
+                MovimientoCaja.objects.create(
+                    tipo='EGRESO',
+                    categoria='GASTO_OPERATIVO',
+                    monto=propina,
+                    concepto=f'Propina por pago a proveedor - {servicio.proveedor.nombre} (Pedido #{servicio.pedido.id}, pagado ${monto_pagado:.2f} de ${servicio.monto:.2f})',
+                    proveedor=servicio.proveedor,
+                    pedido=servicio.pedido,
+                )
+
             if servicio.lote:
                 ServicioPedido.verificar_y_cerrar_lote(servicio.lote)
 
-            messages.success(request, f'Pago de ${servicio.monto} registrado a {servicio.proveedor.nombre}.')
+            if propina > 0:
+                messages.success(request, f'Pago de ${servicio.monto} registrado a {servicio.proveedor.nombre}. Propina: ${propina:.2f}.')
+            else:
+                messages.success(request, f'Pago de ${servicio.monto} registrado a {servicio.proveedor.nombre}.')
             
     return redirect('proveedores:cuentas_por_pagar')
 
@@ -110,12 +135,26 @@ def pagar_lote(request):
     """Paga varios servicios a la vez y los resta de la caja."""
     ids = request.POST.getlist('servicios_ids')
     if ids:
-        servicios = ServicioExterno.objects.filter(id__in=ids, estado__in=['SOLICITADO', 'RECIBIDO'])
+        servicios = list(ServicioExterno.objects.filter(id__in=ids, estado__in=['SOLICITADO', 'RECIBIDO']))
         lotes_afectados = set()
-        
+
+        monto_pagado_raw = (request.POST.get('monto_pagado') or '').strip()
+        try:
+            monto_pagado = Decimal(monto_pagado_raw) if monto_pagado_raw else None
+        except Exception:
+            messages.error(request, 'El monto pagado no es válido.')
+            return redirect('proveedores:cuentas_por_pagar')
+
+        total_deuda = sum((s.monto for s in servicios), Decimal('0'))
+        if monto_pagado is not None and monto_pagado < total_deuda:
+            messages.error(request, 'El monto pagado no puede ser menor que la deuda seleccionada.')
+            return redirect('proveedores:cuentas_por_pagar')
+
+        propina_total = ((monto_pagado - total_deuda).quantize(Decimal('0.01')) if monto_pagado is not None else Decimal('0.00'))
+
         with transaction.atomic():
-            total_pagado = 0
-            
+            total_pagado = Decimal('0')
+
             for s in servicios:
                 MovimientoCaja.objects.create(
                     tipo='EGRESO',
@@ -126,21 +165,39 @@ def pagar_lote(request):
                     pedido=s.pedido
                 )
                 total_pagado += s.monto
-                
+
                 s.estado = 'PAGADO'
                 s.fecha_pago = timezone.now()
                 if not s.fecha_recepcion:
                     s.fecha_recepcion = timezone.now()
                 s.save()
-                
+
                 if s.lote:
                     lotes_afectados.add(s.lote)
-            
-            # Verificar cada lote afectado
+
+            if propina_total > 0:
+                proveedores_ids = {s.proveedor_id for s in servicios}
+                proveedor = servicios[0].proveedor if len(proveedores_ids) == 1 else None
+                detalle = (
+                    f'Propina por pago a proveedor - {servicios[0].proveedor.nombre}'
+                    if len(proveedores_ids) == 1
+                    else f'Propina por pago masivo a proveedores ({len(servicios)} servicios)'
+                )
+                MovimientoCaja.objects.create(
+                    tipo='EGRESO',
+                    categoria='GASTO_OPERATIVO',
+                    monto=propina_total,
+                    concepto=f'{detalle} (pagado ${monto_pagado:.2f} de ${total_deuda:.2f})',
+                    proveedor=proveedor,
+                )
+
             for lote in lotes_afectados:
                 ServicioPedido.verificar_y_cerrar_lote(lote)
-                
-        messages.success(request, f'Se pagaron {len(ids)} servicios por un total de ${total_pagado:.2f}.')
+
+        if propina_total > 0:
+            messages.success(request, f'Se pagaron {len(servicios)} servicios por ${total_pagado:.2f}. Propina: ${propina_total:.2f}.')
+        else:
+            messages.success(request, f'Se pagaron {len(servicios)} servicios por un total de ${total_pagado:.2f}.')
     else:
         messages.warning(request, 'No seleccionaste ningún servicio para pagar.')
     return redirect('proveedores:cuentas_por_pagar')

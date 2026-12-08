@@ -9,6 +9,7 @@ type PedidosPaginationProps = {
   enTaller: boolean;
   orden: string;
   estancados: boolean;
+  porConfirmar?: boolean;
 };
 
 function hrefForPage(
@@ -18,6 +19,7 @@ function hrefForPage(
   enTaller: boolean,
   orden: string,
   estancados: boolean,
+  porConfirmar: boolean,
 ): string {
   const params = new URLSearchParams();
 
@@ -33,6 +35,9 @@ function hrefForPage(
   }
   if (estancados) {
     params.set("estancados", "true");
+  }
+  if (porConfirmar) {
+    params.set("por_confirmar", "true");
   }
   if (page > 1) {
     params.set("page", String(page));
@@ -56,6 +61,7 @@ export default function PedidosPagination({
   enTaller,
   orden,
   estancados,
+  porConfirmar = false,
 }: PedidosPaginationProps) {
   if (pagination.num_pages <= 1) {
     return (
@@ -93,6 +99,7 @@ export default function PedidosPagination({
               enTaller,
               orden,
               estancados,
+              porConfirmar,
             )}
             className={linkClass}
             aria-label="Página anterior"
@@ -118,7 +125,7 @@ export default function PedidosPagination({
                 </span>
               ) : (
                 <Link
-                  href={hrefForPage(page, search, estado, enTaller, orden, estancados)}
+                  href={hrefForPage(page, search, estado, enTaller, orden, estancados, porConfirmar)}
                   className={linkClass}
                 >
                   {page}
@@ -137,6 +144,7 @@ export default function PedidosPagination({
               enTaller,
               orden,
               estancados,
+              porConfirmar,
             )}
             className={linkClass}
             aria-label="Página siguiente"

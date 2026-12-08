@@ -355,20 +355,49 @@ export default function CheckoutPage() {
     setMostrarAclaraciones(true);
   }
 
-  function handleConfirmarWhatsApp() {
-    if (!aceptoCondiciones) {
+  const [creandoPedido, setCreandoPedido] = useState(false);
+  const [pedidoCreado, setPedidoCreado] = useState<{ids:number[]; total:number} | null>(null);
+
+  async function handleConfirmarWhatsApp() {
+    if (!aceptoCondiciones || creandoPedido) {
       return;
     }
-
-    setEnviado(true);
-    setMostrarAclaraciones(false);
-
-    const url = `https://wa.me/${WHATSAPP_NUMERO}?text=${encodeURIComponent(
-      construirMensaje(),
-    )}`;
-
-    window.open(url, "_blank", "noopener,noreferrer");
-    escribirCarrito([]);
+    setCreandoPedido(true);
+    setFormError(null);
+    try {
+      const payload = {
+        nombre: formulario.nombre.trim(),
+        telefono: formulario.telefono.trim(),
+        provincia: formulario.recogerEnLocal ? "" : formulario.provincia,
+        municipio: formulario.recogerEnLocal ? "" : formulario.municipio,
+        direccion: formulario.recogerEnLocal ? DIRECCION_LOCAL : formulario.direccion.trim(),
+        notas: formulario.notas.trim(),
+        mensaje_cliente: construirMensaje(),
+        items: items.map((item) => ({
+          libro_id: item.libroId,
+          cantidad: item.cantidad,
+          esquineros: item.esquineros,
+          cantos_pintados: item.cantosPintados,
+        })),
+      };
+      const data = await apiFetch<{ pedido_ids: number[]; total_cup: number }>("catalogo/checkout/", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      setPedidoCreado({ ids: data.pedido_ids || [], total: Number(data.total_cup || totalAPagar) });
+      setEnviado(true);
+      setMostrarAclaraciones(false);
+      const url = `https://wa.me/${WHATSAPP_NUMERO}?text=${encodeURIComponent(
+        construirMensaje(),
+      )}`;
+      window.open(url, "_blank", "noopener,noreferrer");
+      escribirCarrito([]);
+    } catch (e: unknown) {
+      setFormError(e instanceof Error ? e.message : "No se pudo registrar el pedido.");
+      setMostrarAclaraciones(false);
+    } finally {
+      setCreandoPedido(false);
+    }
   }
 
   return (
@@ -764,18 +793,17 @@ export default function CheckoutPage() {
 
               {enviado ? (
                 <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-                  Se abrió WhatsApp con el resumen de tu pedido. Envía el
-                  mensaje para confirmarlo.
+                  Pedido registrado como <strong>Por Confirmar</strong>{pedidoCreado?.ids?.length ? ` (#${pedidoCreado.ids.join(", #")})` : ""}. Se abrió WhatsApp; envía el mensaje para coordinar el pago. Lo confirmaremos cuando recibamos el anticipo.
                 </p>
               ) : null}
 
               <button
                 type="submit"
-                disabled={cargando || faltanLibros || hayNoDisponibles}
+                disabled={cargando || faltanLibros || hayNoDisponibles || creandoPedido}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
-                <MessageCircle className="h-5 w-5" aria-hidden="true" />
-                Confirmar pedido por WhatsApp
+                {creandoPedido ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <MessageCircle className="h-5 w-5" aria-hidden="true" />}
+                {creandoPedido ? "Registrando pedido..." : "Confirmar pedido por WhatsApp"}
               </button>
 
               <p className="text-center text-xs text-muted">

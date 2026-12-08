@@ -29,6 +29,24 @@ def actualizar_tasa_background():
     except Exception as e:
         print(f"Error guardando la fecha de actualización de la tasa: {e}")
 
+    try:
+        from django.core.management import call_command
+        from core.models import Parametro as _Parametro
+        hoy = int(date.today().strftime('%Y%m%d'))
+        ultima = _Parametro.get('ultima_limpieza_pedidos', 0)
+        try:
+            ultima = int(ultima)
+        except Exception:
+            ultima = 0
+        if ultima != hoy:
+            call_command('limpiar_pedidos_pendientes', dias=5)
+            _Parametro.objects.update_or_create(
+                clave='ultima_limpieza_pedidos',
+                defaults={'valor': hoy, 'descripcion': 'Fecha de última limpieza de pedidos Por Confirmar'},
+            )
+    except Exception as e:
+        print(f"Error limpiando pedidos por confirmar: {e}")
+
 class ActualizarTasaDiariaMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response

@@ -742,7 +742,8 @@ def deuda_proveedores_detalle():
         .exclude(pk__in=pedidos_con_servicio('CANTOS_PINTADOS'))
         .count()
     )
-    proyectado_caratula = Decimal(cantidad_caratula) * _decimal(Parametro.get('precio_portada', Decimal('1120.40')))
+    from core.models import Parametro
+    proyectado_caratula = Decimal(cantidad_caratula) * Decimal(str(Parametro.get('precio_portada', Decimal('1120.40')) or 0))
     proyectado_encuadernado = Decimal(cantidad_encuadernado) * Decimal('480')
     proyectado_cantos = Decimal(cantidad_cantos) * Decimal('2500')
     proyectado = proyectado_caratula + proyectado_encuadernado + proyectado_cantos
