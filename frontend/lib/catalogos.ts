@@ -145,3 +145,61 @@ export async function fetchRecomendaciones(
 
   return payload.data ?? [];
 }
+
+export type CheckoutPublicoItem = {
+  libro_id: number;
+  cantidad: number;
+  esquineros: boolean;
+  cantos_pintados: boolean;
+};
+
+export type CheckoutPublicoPayload = {
+  nombre: string;
+  telefono: string;
+  provincia: string;
+  municipio: string;
+  direccion: string;
+  notas: string;
+  mensaje_cliente: string;
+  items: CheckoutPublicoItem[];
+};
+
+export type CheckoutPublicoResultado = {
+  pedido_ids: number[];
+  total_cup: number;
+  estado?: string;
+};
+
+type CheckoutEnvelope = {
+  ok?: boolean;
+  data?: CheckoutPublicoResultado;
+  error?: string;
+};
+
+export async function crearPedidoPublico(
+  payload: CheckoutPublicoPayload,
+  signal?: AbortSignal,
+): Promise<CheckoutPublicoResultado> {
+  const response = await fetch("/api/catalogo/checkout", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+    signal,
+    cache: "no-store",
+  });
+  const data = (await response.json().catch(() => null)) as
+    | CheckoutEnvelope
+    | null;
+
+  if (!response.ok || !data?.ok || !data.data) {
+    throw new Error(
+      data?.error ??
+        `No se pudo registrar el pedido (HTTP ${response.status}).`,
+    );
+  }
+
+  return data.data;
+}

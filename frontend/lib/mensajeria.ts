@@ -173,3 +173,39 @@ export function costoMensajeriaDesdeTexto(
     ? ARTEMISA_COSTO
     : 0;
 }
+
+type TarifasMensajeriaEnvelope = {
+  ok?: boolean;
+  error?: string;
+  data?: { tarifas?: { municipio: string; costo: number | string }[] };
+  tarifas?: { municipio: string; costo: number | string }[];
+};
+
+export async function fetchTarifasMensajeria(
+  signal?: AbortSignal,
+): Promise<{ municipio: string; costo: number }[]> {
+  const response = await fetch("/api/configuracion/mensajeria", {
+    signal,
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = (await response.json().catch(() => null)) as
+    | TarifasMensajeriaEnvelope
+    | null;
+
+  if (!response.ok || payload?.ok === false) {
+    throw new Error(
+      payload?.error ??
+        `No se pudieron cargar las tarifas (HTTP ${response.status}).`,
+    );
+  }
+
+  const tarifas = payload?.data?.tarifas ?? payload?.tarifas ?? [];
+
+  return tarifas
+    .filter((tarifa) => typeof tarifa.municipio === "string")
+    .map((tarifa) => ({
+      municipio: tarifa.municipio,
+      costo: Number(tarifa.costo) || 0,
+    }));
+}
