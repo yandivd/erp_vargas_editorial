@@ -5,7 +5,7 @@ from pedidos.services import CosteadorPedido, precio_usd_recomendado
 
 
 class Command(BaseCommand):
-    help = 'Actualiza el precio USD recomendado de todos los libros'
+    help = 'Actualiza el precio USD y el precio CUP recomendado de todos los libros'
 
     def add_arguments(self, parser):
         parser.add_argument(
