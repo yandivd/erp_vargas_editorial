@@ -203,7 +203,7 @@ def _parametros_costo():
         'precio_tinta_litro': float(Parametro.get('precio_tinta_litro', 17500)),
         'precio_pegamento': float(Parametro.get('precio_pegamento', 3500)),
         'precio_cantos_pintados': float(Parametro.get('precio_cantos_pintados', 2500)),
-        'precio_portada': float(Parametro.get('precio_portada', 1000)),
+        'precio_portada': float(Parametro.get('precio_portada', Decimal('1120.40'))),
         'precio_encuadernacion': float(Parametro.get('precio_encuadernacion', 500)),
         'precio_encuadernacion_grueso': float(Parametro.get('precio_encuadernacion_grueso', 500)),
         'electricidad_mensual': float(Parametro.get('electricidad_mensual', 1000)),

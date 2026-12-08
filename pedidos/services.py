@@ -321,7 +321,7 @@ class CosteadorPedido:
             costo_esquineros = costo_pieza_usd * piezas_por_libro * Decimal(str(tasa))
 
         costo_scotch = self._param('precio_cantos_pintados', 2500) if p.lleva_cantos_tintados else Decimal('0')
-        costo_portada = self._param('precio_portada', 1000)
+        costo_portada = self._param('precio_portada', Decimal('1120.40'))
         paginas_grueso = self._param('paginas_para_grueso', 300)
         precio_enc_normal = self._param('precio_encuadernacion', 500)
         precio_enc_grueso = self._param('precio_encuadernacion_grueso', 500)
@@ -720,7 +720,7 @@ class ServicioPedido:
         proveedor = Proveedor.objects.filter(tipo='IMPRENTA_PORTADA', activo=True).first()
         if not proveedor:
             return
-        monto = Parametro.get('precio_portada', 1080)
+        monto = Parametro.get('precio_portada', Decimal('1120.40'))
         if not ServicioExterno.objects.filter(pedido=pedido, tipo='PORTADA').exists():
             lote = ServicioPedido._obtener_o_crear_lote(proveedor, 'PORTADA')
             ServicioExterno.objects.create(

@@ -1176,7 +1176,7 @@ class DashboardFlujoCajaProyectadoTests(TestCase):
             'precio_esquineros_paquete_usd': Decimal('6'),
             'electricidad_mensual': Decimal('0'),
             'precio_diseno': Decimal('0'),
-            'precio_portada': Decimal('0'),
+            'precio_portada': Decimal('1120.40'),
             'precio_encuadernacion': Decimal('0'),
             'precio_encuadernacion_grueso': Decimal('0'),
             'precio_cantos_pintados': Decimal('0'),
