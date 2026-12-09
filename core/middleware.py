@@ -39,7 +39,7 @@ def actualizar_tasa_background():
         except Exception:
             ultima = 0
         if ultima != hoy:
-            call_command('limpiar_pedidos_pendientes', dias=5)
+            call_command('limpiar_pedidos_pendientes', horas=24)
             _Parametro.objects.update_or_create(
                 clave='ultima_limpieza_pedidos',
                 defaults={'valor': hoy, 'descripcion': 'Fecha de última limpieza de pedidos Por Confirmar'},

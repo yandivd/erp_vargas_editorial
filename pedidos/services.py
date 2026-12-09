@@ -894,8 +894,8 @@ class ServicioPedido:
             return pedido, resultado_pago
 
     @staticmethod
-    def limpiar_pedidos_por_confirmar(dias=5):
-        limite = timezone.now() - timedelta(days=int(dias))
+    def limpiar_pedidos_por_confirmar(horas=24):
+        limite = timezone.now() - timedelta(hours=int(horas))
         qs = Pedido.objects.filter(estado__nombre='Por Confirmar', fecha_pedido__lt=limite)
         ids = list(qs.values_list('id', flat=True))
         count = qs.count()

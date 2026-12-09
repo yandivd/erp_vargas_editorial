@@ -94,7 +94,7 @@ Q_INGRESO_DIFERIDO = Q(
     pedido__isnull=False,
 )
 
-ESTADOS_PEDIDO_INACTIVO = ['Borrador', 'Cancelado', 'En Stock']
+ESTADOS_PEDIDO_INACTIVO = ['Borrador', 'Cancelado', 'En Stock', 'Por Confirmar']
 
 ESTADOS_ANTES_CARATULA = [
     'Pendiente a impresión',
@@ -609,7 +609,7 @@ def total_para_kpi(
 
 def pedidos_financieros(desde=None, hasta=None, incluir_historial=False):
     qs = Pedido.objects.filter(cliente__isnull=False).exclude(
-        estado__nombre__in=['Cancelado', 'Borrador']
+        estado__nombre__in=['Cancelado', 'Borrador', 'Por Confirmar']
     )
     if desde:
         inicio = desde if incluir_historial else max(FECHA_CORTE_FINANCIERO, desde)
@@ -2481,7 +2481,7 @@ def dashboard_resumen(desde=None, hasta=None, incluir_historial=False, modo='anu
 
     deuda_clientes = (
         Pedido.objects.filter(cliente__isnull=False, saldo_pendiente__gt=0)
-        .exclude(estado__nombre__in=['Cancelado', 'Borrador'])
+        .exclude(estado__nombre__in=ESTADOS_PEDIDO_INACTIVO)
         .aggregate(t=Sum('saldo_pendiente'))['t']
         or Decimal('0')
     )
@@ -3379,7 +3379,7 @@ def dashboard_finanzas(desde=None, hasta=None, incluir_historial=False):
     liquidez_real, efectivo_arqueo = liquidez_real_data(monedas, tasa)
     deuda_clientes_proyectada = (
         Pedido.objects.filter(cliente__isnull=False, saldo_pendiente__gt=0)
-        .exclude(estado__nombre__in=['Cancelado', 'Borrador'])
+        .exclude(estado__nombre__in=ESTADOS_PEDIDO_INACTIVO)
         .aggregate(t=Sum('saldo_pendiente'))['t']
         or Decimal('0')
     )
@@ -3878,7 +3878,7 @@ def dashboard_fidelidad(desde=None, hasta=None):
         })
 
     pedidos_base = Pedido.objects.filter(cliente__isnull=False).exclude(
-        estado__nombre='Cancelado'
+        estado__nombre__in=['Cancelado', 'Por Confirmar']
     )
     if desde:
         pedidos_base = pedidos_base.filter(fecha_pedido__date__gte=desde)
@@ -4607,6 +4607,7 @@ def secciones_rentabilidad_ia(desde=None, hasta=None):
         }
         for fila in (
             Pedido.objects.filter(cliente__isnull=False, saldo_pendiente__gt=0)
+            .exclude(estado__nombre__in=ESTADOS_PEDIDO_INACTIVO)
             .values('cliente__nombre')
             .annotate(
                 pedidos_con_deuda=Count('id'),
@@ -5146,6 +5147,7 @@ def proyeccion_flujo_caja_4_semanas(desde=None, hasta=None, incluir_historial=Fa
             fecha_entrega_prometida__lte=fin,
         )
         .exclude(estado__es_final=True)
+        .exclude(estado__nombre='Por Confirmar')
         .select_related('libro', 'estado')
     )
     for pedido in pedidos_entrega:

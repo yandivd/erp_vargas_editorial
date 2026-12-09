@@ -48,9 +48,9 @@ def dashboard(request):
     if context is None:
         # Querysets base
         movimientos = MovimientoCaja.objects.all()
-        pedidos_qs = Pedido.objects.filter(cliente__isnull=False)
-        pedidos_todos = Pedido.objects.all()
-        pedidos_prod = Pedido.objects.filter(cliente__isnull=False, es_historico=False)
+        pedidos_qs = Pedido.objects.filter(cliente__isnull=False).exclude(estado__nombre='Por Confirmar')
+        pedidos_todos = Pedido.objects.exclude(estado__nombre='Por Confirmar')
+        pedidos_prod = Pedido.objects.filter(cliente__isnull=False, es_historico=False).exclude(estado__nombre='Por Confirmar')
 
         # Aplicar filtros solo si el usuario envió fechas
         if desde_str and hasta_str:

@@ -6,6 +6,7 @@ import {
   Eye,
   Loader2,
   RefreshCw,
+  Trash2,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -59,6 +60,7 @@ export default function PedidosTable({
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
+  const [eliminandoId, setEliminandoId] = useState<number | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
 
   const selectedCount = selectedIds.size;
@@ -247,6 +249,24 @@ export default function PedidosTable({
     }
   }
 
+  async function eliminarPedido(pedido: PedidoListItem) {
+    if (eliminandoId) return;
+    const ref = pedido.referencia_externa ?? pedido.id;
+    const ok = window.confirm(`¿Eliminar el pedido #${ref} por confirmar? Esta acción no se puede deshacer.`);
+    if (!ok) return;
+    setEliminandoId(pedido.id);
+    setMessage(null);
+    try {
+      await apiFetch<null>(`pedidos/${pedido.id}`, { method: "DELETE" });
+      setMessage({ type: "success", text: `Pedido #${ref} eliminado.` });
+      router.refresh();
+    } catch (e) {
+      setMessage({ type: "warning", text: e instanceof Error ? e.message : "No se pudo eliminar el pedido." });
+    } finally {
+      setEliminandoId(null);
+    }
+  }
+
   return (
     <div>
       {selectedCount > 0 ? (
@@ -430,15 +450,26 @@ export default function PedidosTable({
                   <td className={tdClass}>
                     <div className="flex items-center gap-2">
                       {porConfirmar ? (
-                        <button
-                          type="button"
-                          onClick={() => confirmarPago(pedido)}
-                          disabled={confirmandoId === pedido.id}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
-                        >
-                          {confirmandoId === pedido.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
-                          Confirmar pago
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => confirmarPago(pedido)}
+                            disabled={confirmandoId === pedido.id || eliminandoId === pedido.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
+                          >
+                            {confirmandoId === pedido.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+                            Confirmar pago
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => eliminarPedido(pedido)}
+                            disabled={eliminandoId === pedido.id || confirmandoId === pedido.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60"
+                          >
+                            {eliminandoId === pedido.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
+                            Eliminar
+                          </button>
+                        </>
                       ) : null}
                       <Link
                         href={`/pedidos/${pedido.id}`}
