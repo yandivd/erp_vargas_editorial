@@ -2506,6 +2506,17 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
             payload['total_cup'] = float(resultado_pago.get('total_cup') or 0)
         return Response({'ok': True, 'data': payload})
 
+    def destroy(self, request, *args, **kwargs):
+        pedido = self.get_object()
+        estado = pedido.estado.nombre if pedido.estado_id else ''
+        if estado != 'Por Confirmar':
+            return Response(
+                {'ok': False, 'error': 'Solo se pueden eliminar pedidos en estado "Por Confirmar".'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        pedido.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 
 
@@ -2517,7 +2528,7 @@ class ClienteViewSetV1(viewsets.ModelViewSet):
     serializer_class = ClienteListV1Serializer
     http_method_names = ['get', 'post', 'patch', 'put', 'head', 'options']
 
-    ESTADOS_EXCLUIDOS = ('Entregado', 'Cancelado')
+    ESTADOS_EXCLUIDOS = ('Entregado', 'Cancelado', 'Por Confirmar')
 
     ORDENES = {
         'nombre_asc': ('nombre', 'id'),
@@ -2555,7 +2566,7 @@ class ClienteViewSetV1(viewsets.ModelViewSet):
             pedidos_totales=Count(
                 'pedidos',
                 distinct=True,
-                filter=~Q(pedidos__estado__nombre='Cancelado'),
+                filter=~Q(pedidos__estado__nombre__in=['Cancelado', 'Por Confirmar']),
             ),
             saldo_pendiente_total_db=Sum(
                 'pedidos__saldo_pendiente',
@@ -2563,7 +2574,7 @@ class ClienteViewSetV1(viewsets.ModelViewSet):
             ),
             ultimo_pedido_db=Max(
                 'pedidos__fecha_pedido',
-                filter=~Q(pedidos__estado__nombre='Cancelado'),
+                filter=~Q(pedidos__estado__nombre__in=['Cancelado', 'Por Confirmar']),
             ),
         ).order_by('nombre')
 
