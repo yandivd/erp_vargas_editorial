@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
+  Copy,
   Loader2,
   MapPin,
   MessageCircle,
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 import CatalogoNavbar from "@/components/catalogos/CatalogoNavbar";
 import { fetchCatalogoLibro, crearPedidoPublico, type LibroPublico } from "@/lib/catalogos";
-import { WHATSAPP_NUMERO } from "@/lib/contacto";
+import { urlWhatsApp } from "@/lib/contacto";
 import { money } from "@/lib/format";
 import { PROVINCIAS, municipiosDe } from "@/lib/lugares";
 import {
@@ -362,7 +363,31 @@ export default function CheckoutPage() {
   }
 
   const [creandoPedido, setCreandoPedido] = useState(false);
-  const [pedidoCreado, setPedidoCreado] = useState<{ids:number[]; total:number} | null>(null);
+  const [pedidoCreado, setPedidoCreado] = useState<{ids:number[]; total:number; waUrl:string; mensaje:string; waBloqueado:boolean} | null>(null);
+  const [copiado, setCopiado] = useState(false);
+
+  async function copiarMensaje(texto: string) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiado(true);
+      window.setTimeout(() => setCopiado(false), 2500);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = texto;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand("copy");
+        setCopiado(true);
+        window.setTimeout(() => setCopiado(false), 2500);
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+  }
 
   async function handleConfirmarWhatsApp() {
     if (!aceptoCondiciones || creandoPedido) {
@@ -370,6 +395,9 @@ export default function CheckoutPage() {
     }
     setCreandoPedido(true);
     setFormError(null);
+    const mensaje = construirMensaje();
+    const waUrl = urlWhatsApp(mensaje);
+    const waWin = window.open("", "_blank");
     try {
       const payload = {
         nombre: formulario.nombre.trim(),
@@ -378,7 +406,7 @@ export default function CheckoutPage() {
         municipio: formulario.recogerEnLocal ? "" : formulario.municipio,
         direccion: formulario.recogerEnLocal ? DIRECCION_LOCAL : formulario.direccion.trim(),
         notas: formulario.notas.trim(),
-        mensaje_cliente: construirMensaje(),
+        mensaje_cliente: mensaje,
         items: items.map((item) => ({
           libro_id: item.libroId,
           cantidad: item.cantidad,
@@ -387,15 +415,27 @@ export default function CheckoutPage() {
         })),
       };
       const data = await crearPedidoPublico(payload);
-      setPedidoCreado({ ids: data.pedido_ids || [], total: Number(data.total_cup || totalAPagar) });
+      let waBloqueado = !waWin || waWin.closed;
+      if (waWin && !waWin.closed) {
+        try {
+          waWin.location.href = waUrl;
+        } catch {
+          waBloqueado = true;
+          try {
+            waWin.close();
+          } catch {
+            // ignorar
+          }
+        }
+      }
+      setPedidoCreado({ ids: data.pedido_ids || [], total: Number(data.total_cup || totalAPagar), waUrl, mensaje, waBloqueado });
       setEnviado(true);
       setMostrarAclaraciones(false);
-      const url = `https://wa.me/${WHATSAPP_NUMERO}?text=${encodeURIComponent(
-        construirMensaje(),
-      )}`;
-      window.open(url, "_blank", "noopener,noreferrer");
       escribirCarrito([]);
     } catch (e: unknown) {
+      if (waWin && !waWin.closed) {
+        waWin.close();
+      }
       setFormError(e instanceof Error ? e.message : "No se pudo registrar el pedido.");
       setMostrarAclaraciones(false);
     } finally {
@@ -437,6 +477,39 @@ export default function CheckoutPage() {
           <p className="mt-1">Solo la mitad del anticipo puede pagarse por transferencia. La otra parte debe pagarse en efectivo al momento de la entrega.</p>
         </div>
       </header>
+
+      {enviado && pedidoCreado ? (
+        <div className="mb-6 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-sm text-emerald-800">
+          <p className="font-semibold">Pedido registrado como Por Confirmar{pedidoCreado.ids.length ? ` (#${pedidoCreado.ids.join(", #")})` : ""}.</p>
+          <p>
+            {pedidoCreado.waBloqueado
+              ? "Tu navegador bloqueó la apertura automática de WhatsApp. Pulsa el botón para enviar el mensaje."
+              : "Se abrió WhatsApp para enviar el mensaje."}{" "}
+            Confirmaremos el pedido cuando recibamos el anticipo.
+          </p>
+          {pedidoCreado.waBloqueado ? (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <a
+                href={pedidoCreado.waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-700"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                Enviar mensaje por WhatsApp
+              </a>
+              <button
+                type="button"
+                onClick={() => void copiarMensaje(pedidoCreado.mensaje)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100"
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                {copiado ? "Mensaje copiado" : "Copiar mensaje"}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {cargando ? (
         <div className="flex items-center justify-center gap-2 rounded-xl border border-line bg-white py-16 text-sm font-medium text-muted">
@@ -794,10 +867,13 @@ export default function CheckoutPage() {
                 </p>
               ) : null}
 
-              {enviado ? (
-                <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-                  Pedido registrado como <strong>Por Confirmar</strong>{pedidoCreado?.ids?.length ? ` (#${pedidoCreado.ids.join(", #")})` : ""}. Se abrió WhatsApp; envía el mensaje para coordinar el pago. Lo confirmaremos cuando recibamos el anticipo.
-                </p>
+              {enviado && pedidoCreado ? (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-800">
+                  <p>
+                    Pedido registrado como <strong>Por Confirmar</strong>{pedidoCreado.ids.length ? ` (#${pedidoCreado.ids.join(", #")})` : ""}.
+                    {pedidoCreado.waBloqueado ? " Usa el botón de arriba para enviar el mensaje por WhatsApp." : " WhatsApp se abrió para enviar el mensaje."}
+                  </p>
+                </div>
               ) : null}
 
               <button

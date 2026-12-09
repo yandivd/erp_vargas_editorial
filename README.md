@@ -79,6 +79,7 @@ La lógica de negocio relevante reside principalmente en servicios (`core/servic
 - **UI/estilos:** Tailwind CSS 4.
 - **Librerías:** `recharts`, `framer-motion`, `lucide-react`, `react-select`.
 - **Integración backend:** proxy BFF en `app/api/bff/[...path]/route.ts` hacia `DJANGO_API_URL`.
+- **Asistente de catálogo:** BFF server-side en `app/api/chat-catalogo/route.ts` hacia OpenRouter (modelo `google/gemini-2.5-flash-lite`, streaming SSE) con `OPENROUTER_API_KEY` solo en el servidor.
 
 ### Otros componentes presentes
 - App `agente_analista` (chat/endpoint de análisis; usa servicios y prompts internos).
@@ -126,7 +127,12 @@ flowchart TB
         MW["middleware.ts\n(protección rutas, refresh access)"]
         BFF["/api/bff/[...path]\n(proxy server-side)"]
         AuthRoutes["/api/auth/login, /api/auth/logout"]
-        PublicProxy["/api/catalogo* (proxy público)"]
+        PublicProxy["/api/catalogo/* y /api/configuracion/*\n(proxies públicos sin JWT)"]
+        ChatBFF["/api/chat-catalogo\n(BFF OpenRouter)"]
+    end
+
+    subgraph Ext["Servicios externos"]
+        OpenRouter["OpenRouter API\ngoogle/gemini-2.5-flash-lite"]
     end
 
     subgraph Back["Backend Django"]
@@ -143,9 +149,11 @@ flowchart TB
     MW --> BFF
     NextUI --> AuthRoutes
     NextUI --> PublicProxy
+    NextUI --> ChatBFF
 
     BFF -->|"Bearer access token\nDJANGO_API_URL"| APIV1
-    PublicProxy -->|"catálogo público"| APIV1
+    PublicProxy -->|"catálogo/checkout/mensajería\nsin JWT"| APIV1
+    ChatBFF -->|"OPENROUTER_API_KEY\n(server-side)"| OpenRouter
     DjangoUI --> Legacy
 
     Legacy --> Services
@@ -157,6 +165,8 @@ flowchart TB
 
 **Notas:**
 - El frontend usa cookies HttpOnly (`erp_access`, `erp_refresh`) y un BFF para adjuntar el JWT a Django.
+- Los proxies públicos (`/api/catalogo/checkout`, `/api/configuracion/mensajeria`) no envían `Authorization`; permiten que el catálogo/checkout funcionen sin sesión.
+- El chat del catálogo pasa por `/api/chat-catalogo`; la `OPENROUTER_API_KEY` nunca llega al navegador.
 - Conviven rutas/UI legacy y la nueva API v1; ambas comparten modelos y servicios.
 - `core.middleware.ActualizarTasaDiariaMiddleware` se ejecuta en el pipeline de Django (actualización de tasa diaria según implementación del middleware).
 
@@ -190,6 +200,7 @@ flowchart TB
 | Variable | Uso |
 |---|---|
 | `DJANGO_API_URL` | URL base de API v1 para el BFF server-side (ej. `http://127.0.0.1:8000/api/v1`) |
+| `OPENROUTER_API_KEY` | API key de OpenRouter usada por `/api/chat-catalogo` (solo server-side; **sin** prefijo `NEXT_PUBLIC_`). Configurar en Vercel y en `frontend/.env.local` para desarrollo. Si falta, el asistente responde 500. |
 | `NEXT_PUBLIC_DJANGO_URL` | URL pública del backend Django (usos client-side según componentes; ej. export/dashboard) |
 | `NEXT_PUBLIC_BFF_BASE_URL` | Base del BFF en cliente (por defecto `/api/bff` si no se define) |
 | `JWT_ACCESS_COOKIE_NAME` / `JWT_REFRESH_COOKIE_NAME` | Nombres de cookies JWT (defaults: `erp_access`, `erp_refresh`) |
@@ -197,6 +208,7 @@ flowchart TB
 | `VERCEL_BYPASS_SECRET` | Header de bypass de protección Vercel si aplica (server-side en `apiFetch`) |
 
 > ⚠️ Revisar coherencia entre `DJANGO_API_URL` (BFF), `NEXT_PUBLIC_DJANGO_URL` y el entorno real de despliegue para evitar descargas/exportaciones apuntando al host incorrecto.
+> ⚠️ `OPENROUTER_API_KEY` es un secreto de servidor: no debe exponerse con `NEXT_PUBLIC_` ni en el bundle del cliente.
 
 ## 6. Instalación y ejecución
 
@@ -240,8 +252,8 @@ npm run start    # servir build
 ```
 
 ### Verificación recomendada
-- Backend: `python manage.py check`, `python manage.py makemigrations --check --dry-run`.
-- Frontend: `npx tsc --noEmit`, `npm run build`.
+- Backend: `python manage.py check`, `python manage.py makemigrations --check --dry-run`, `python manage.py test`.
+- Frontend: `npx tsc --noEmit`, `npm run build`, y ESLint dirigido a los archivos tocados.
 
 ## 7. Comandos útiles
 
@@ -251,7 +263,8 @@ npm run start    # servir build
 | `python manage.py check` | Verifica configuración/problemas del proyecto |
 | `python manage.py migrate` | Aplica migraciones |
 | `python manage.py makemigrations --check --dry-run` | Comprueba migraciones pendientes |
-| `python manage.py test` | Ejecuta tests (actualmente stubs, sin cobertura real significativa) |
+| `python manage.py test` | Ejecuta la suite; cobertura real parcial en `core.tests`, `pedidos.tests`, consumo por rango y utilidad retirable |
+| `python manage.py limpiar_pedidos_pendientes --dias 5` | Elimina pedidos `Por Confirmar` más antiguos que N días (también se ejecuta a diario desde el middleware) |
 | `python manage.py depreciar --anio 2026 --mes 11` | Comando de gestión para depreciación (si está implementado/disponible en el entorno) |
 
 > No hay lint, typecheck ni formateador configurados en backend. Validar cambios con `check` y pruebas manuales de las vistas/flujos afectados.
@@ -327,9 +340,9 @@ classDiagram
 - **`Entrega`**: agrupa múltiples pedidos de un cliente, dirección/ubicación, mensajería y confirmación.
 
 ### `inventario`
-- **`Material`**: stock, unidad, costo promedio, mínimos, fraccionamiento (`unidad_consumo`, `cantidad_por_unidad`, `stock_consumo`).
+- **`Material`**: stock, unidad, costo promedio, mínimos, fraccionamiento (`unidad_consumo`, `cantidad_por_unidad`, `stock_consumo`) y `consumo_por_rango` (envases de consumo masivo).
 - **`LoteConsumo`**: lotes fraccionados (cerrado/en uso/agotado).
-- **`MovimientoInventario`**: `ENTRADA`/`SALIDA`/`AJUSTE`, cantidad, costos, pedido/proveedor/usuario/motivo. Actualiza stock y costo promedio en `save()`.
+- **`MovimientoInventario`**: `ENTRADA`/`SALIDA`/`AJUSTE`, cantidad, costos, pedido/proveedor/usuario/motivo; `es_consumo_rango` y `pedido_hasta` delimitan el rango de envases de consumo masivo. Actualiza stock y costo promedio en `save()`.
 
 ### `compras`
 - **`OrdenCompra`**: proveedor, fechas, estado (`BORRADOR`/`RECIBIDA`/`CANCELADA`), total.
@@ -376,11 +389,13 @@ classDiagram
 - `GET /fidelidad/publica/<uuid:token>/`
 - `GET /catalogo/` — admite `q`, `page`, `per_page`, `ordering=random|-ventas`, `seed` (para paginación aleatoria estable).
 - `GET /catalogo/libros/<id>/`, `GET /catalogo/libros/<id>/recomendaciones/`
+- `POST /catalogo/checkout/` — registra pedidos web en estado `Por Confirmar` sin autenticación (`AllowAny`).
 
 **Configuración (lectura pública, escritura autenticada)**
 - `GET|PUT /configuracion/parametros/` — parámetros editables desde el panel `/configuracion`.
 - `GET|POST /configuracion/banners/` — `GET ?todos=1` incluye inactivos; el público solo devuelve activos con URL.
 - `PUT|PATCH|DELETE /configuracion/banners/<id>/` — edición/eliminación de banners por URL.
+- `GET /configuracion/mensajeria/` — tarifas de mensajería por provincia/municipio (lectura pública; `PUT` requiere autenticación).
 
 **Operación (autenticados, selección principal)**
 - **Pedidos:** viewset `/pedidos/` (+ acciones/endpoints definidos en `api/v1/views.py`).
@@ -397,15 +412,16 @@ classDiagram
 
 ### Estructura de rutas (`frontend/app`)
 Incluye (entre otras):
-- Públicas: `/login`, `/catalogo`, `/catalogo/[id]`, `/catalogo/checkout`, `/fidelidad`, `/fidelidad/[token]`.
+- Públicas: `/login`, `/catalogo`, `/catalogo/[id]`, `/catalogo/checkout`, `/catalogo/solicitud`, `/fidelidad`, `/fidelidad/[token]`.
 - Privadas: `/` (dashboard), `/clientes`, `/pedidos`, `/libros`, `/tienda`, `/entregas`, `/inventario`, `/proveedores`, `/empleados`, `/finanzas/*` (caja, arqueos, activos, divisas), `/configuracion`, etc.
-- Rutas API Next: `/api/auth/login`, `/api/auth/logout`, `/api/bff/[...path]`, `/api/catalogo`, `/api/catalogo/[...path]`, `/api/catalogo/banners`, `/api/catalogo/decoracion`.
+- Rutas API Next: `/api/auth/login`, `/api/auth/logout`, `/api/bff/[...path]`, `/api/chat-catalogo`, `/api/catalogo`, `/api/catalogo/[...path]`, `/api/catalogo/banners`, `/api/catalogo/checkout`, `/api/catalogo/decoracion`, `/api/configuracion/mensajeria`.
 
 ### BFF y autenticación frontend
 - **`middleware.ts`**: permite rutas públicas (`/login`, `/catalogo`, `/catalogo/*`, `/fidelidad/*`, `/api/*`); para el resto exige access token válido o intenta refresh con refresh token; redirige a `/login?next=...` si no hay sesión válida.
 - **Cookies JWT**: `erp_access` y `erp_refresh` (HttpOnly, `sameSite=lax`, `secure` en producción), gestionadas en `lib/authCookies.ts`.
 - **BFF (`/api/bff/[...path]`)**: reenvía requests al backend (`DJANGO_API_URL`), añade `Authorization: Bearer <access>`, refresca access token si es necesario y propaga respuesta/cookies.
 - **Cliente API (`lib/api.ts`)**: en browser llama al BFF (`/api/bff`), en server llama directo a `DJANGO_API_URL` con token de cookie; valida envoltorio `{ok,data}`.
+- **Checkout público sin JWT:** `crearPedidoPublico()` (`lib/catalogos.ts`) y `fetchTarifasMensajeria()` (`lib/mensajeria.ts`) usan proxies propios (`/api/catalogo/checkout` POST y `/api/configuracion/mensajeria` GET) que reenvían al backend sin `Authorization`. Así se evita que `apiFetch`/BFF exija sesión a un cliente del catálogo.
 
 ### Catálogo storefront (frontend)
 - **`/catalogo`**: navbar sticky con buscador modal en vivo, banner dinámico desde BD, recomendaciones personalizadas (favoritos en `localStorage` + endpoint de recomendaciones, fallback a populares), carrusel “Más vendidos” y “Todos los libros” con carga infinita aleatoria estable por `seed` en `sessionStorage`.
@@ -414,6 +430,11 @@ Incluye (entre otras):
 - **Carrito:** `CartDrawer` es `fixed inset-0 z-[100]` y se renderiza fuera del contenedor `z-10` del catálogo para quedar siempre por encima del navbar (`z-40`). El checkout por WhatsApp limpia el carrito tras abrir el enlace.
 - **`/catalogo/[id]`**: detalle público con metadata OG/Twitter, aviso legal de producto artesanal, layout de dos columnas (75–80 % producto / 20–25 % sidebar) y cart sidebar tipo Amazon con `lg:sticky lg:top-24`; en móvil el sidebar pasa a ser un bloque normal debajo de la información. El botón de carrito del detalle abre el carrito, no el checkout.
 - **Componentes:** `ShopBookCard`, `BookCatalog`, `AutoCarousel` (flechas + autoplay con pausa al hover/foco), `CatalogoNavbar`, `CatalogoBanners`, `CartDrawer`.
+
+### Asistente de catálogo y solicitud de libros
+- **Chat flotante:** `components/catalogos/ChatWidget.tsx` se monta en `app/catalogo/layout.tsx` como botón inferior-derecho (`z-[60]`, debajo del carrito `z-[100]`). Mantiene la conversación en `sessionStorage`, ofrece sugerencias, streaming de respuesta y botón de reinicio; límite de 20 mensajes por sesión.
+- **BFF del chat:** `app/api/chat-catalogo/route.ts` usa `OPENROUTER_API_KEY` (solo servidor), modelo `google/gemini-2.5-flash-lite`, `stream: true`, `max_tokens: 150` y un system prompt con reglas de negocio (encargo ~4 semanas, solo envíos a Artemisa/La Habana, anticipo 50 %, no inventar precios). Inyecta las tarifas de `configuracion/mensajeria/` con caché de 10 minutos.
+- **Solicitud de libro no disponible:** `/catalogo/solicitud` permite escribir título/autor y abre WhatsApp (`lib/contacto.ts`) con el mensaje de consulta; el chat enlaza a esta página cuando el libro no está en catálogo.
 
 ### Imágenes y configuración visual
 - **Libros:** imágenes remotas/URLs (`imagen_base`, `imagen_con_esquineros`, `imagen_con_cantos`) con normalización de enlaces Drive/Dropbox en `frontend/lib/libros.ts`, `components/libros/BookImage.tsx` y `next.config.ts`.
@@ -431,6 +452,7 @@ Incluye (entre otras):
 
 - **Backend:** preparado para configuración por entorno (`.env`) y despliegue tipo PythonAnywhere (existe carpeta `para el env pythonanywhere/` con artefactos de apoyo).
 - **Frontend:** orientado a despliegue en Vercel (URLs/CORS/headers contemplados).
+- **Asistente IA del catálogo:** configurar `OPENROUTER_API_KEY` en Vercel (server-side) y `DJANGO_API_URL` para que el BFF cargue tarifas. La clave no se configura en PythonAnywhere ni se expone al navegador.
 - **PWA:** configuración en `settings.py` (nombre, colores, iconos, display standalone).
 - **Wrapper móvil/APK (según notas del proyecto):** se ha utilizado configuración tipo Capacitor apuntando al sitio remoto; ⚠️ `capacitor.config.json` no se encontró en la raíz del checkout actual.
 
@@ -445,8 +467,13 @@ En la raíz existen scripts y archivos de soporte (migración/corrección de dat
 - **Migración pendiente:** `pedidos/migrations/0019_book_imagenes_url.py` existe en el árbol pero puede no estar aplicada en la BD actual; faltaría aplicar migraciones y poblar `imagen_base` en libros existentes.
 - **Migraciones ignoradas en git (según AGENTS del repo):** `pedidos/migrations/0012_pedido_es_historico.py` y `finanzas/migrations/0012_alter_movimientocaja_categoria.py` pueden estar en `.gitignore` aunque el esquema/modelos dependan de ellas. Verificar en clones nuevos.
 - **Working tree sucio:** pueden existir cambios locales no confirmados y archivos CRLF reportados como modificados; evitar `git add -A`.
-- **Tests:** la suite todavía contiene stubs, pero hay cobertura real puntual de búsqueda flexible y endpoints de configuración (`core.tests`). Verificación reciente: 28 tests de `core` OK.
+- **Tests:** la suite ya no es solo stubs: hay cobertura real en `core.tests` (búsqueda flexible, configuración, dashboard/fidelidad), `pedidos.tests` (precios, referencia externa, fidelidad de pedidos web), consumo por rango y utilidad retirable. Verificación reciente: **79 tests OK**.
 - **Calidad de código:** backend sin lint/typecheck/formateador. Frontend tiene ESLint y TypeScript vía `npm run build`; `npm run lint` global arrastra errores preexistentes, por lo que se valida con ESLint dirigido a los archivos tocados.
+- **Asistente de catálogo:** requiere `OPENROUTER_API_KEY` en el entorno del frontend (Vercel/local). Sin clave, `/api/chat-catalogo` responde 500 y el widget muestra error.
+- **Checkout público:** `/api/catalogo/checkout` y `/api/configuracion/mensajeria` son proxies sin JWT; no usar `apiFetch`/BFF en flujos públicos o reaparecerá “No autenticado”.
+- **Referencia externa:** se asigna automáticamente al pasar de `Por Confirmar` a `Pendiente a impresión` (siguiente al máximo existente), tanto desde el botón de confirmar pago como desde cambios de estado/masivos.
+- **Fidelidad de pedidos web:** la misma transición registra la compra en fidelidad (crea tarjeta si no existe y suma sellos por cantidad); el flag `sellos_fidelidad_otorgados` evita duplicados.
+- **Limpieza automática de pedidos web:** `core.middleware` ejecuta una vez al día `limpiar_pedidos_pendientes --dias 5`, borrando pedidos que siguen en `Por Confirmar`; el parámetro `ultima_limpieza_pedidos` evita repetirlo. Los `Por Confirmar` con menos de 5 días se conservan.
 - **Dependencias backend incompletas en `requirements.txt`:** instalar/verificar paquetes reales del entorno.
 - **Consistencia de entornos frontend:** validar `DJANGO_API_URL` vs `NEXT_PUBLIC_DJANGO_URL` para exportaciones y descargas.
 - **API legacy `/api/pedidos/`:** revisar exposición/permisos efectivos en el entorno objetivo.
@@ -474,7 +501,7 @@ En la raíz existen scripts y archivos de soporte (migración/corrección de dat
 | **Arqueo/Cierre de caja** | Comparación entre saldo del sistema y efectivo real (CUP/USD), con diferencias. |
 | **Lote de divisa** | Compra de USD a una tasa específica; se consume por FIFO al vender divisas. |
 | **Tarjeta de fidelidad** | Acumulación de sellos y bono para un cliente, consultable por token público. |
-| **Referencia externa** | Identificador numérico heredado del sistema anterior (histórico/migración). |
+| **Referencia externa** | Identificador numérico único del pedido. Los pedidos históricos lo heredaron del sistema anterior; los pedidos web lo reciben automáticamente al pasar de `Por Confirmar` a `Pendiente a impresión` (siguiente al máximo existente). |
 
 ## 16. Catálogos y parámetros
 
@@ -519,6 +546,7 @@ Se consultan con `Parametro.get(clave, default)`. Claves usadas en costeo/operac
 - `Pedido.save()` recalcula siempre: `saldo_pendiente = precio_venta - anticipo_recibido`.
 - El historial de estados registra cambios (`HistorialEstado`).
 - Los servicios automáticos dependen del **nombre exacto** del estado destino.
+- Al pasar de `Por Confirmar` a `Pendiente a impresión` se asignan automáticamente la `referencia_externa` (siguiente al máximo existente) y los sellos de fidelidad del pedido.
 
 ### Automatizaciones por transición (según `pedidos/services.py`)
 - **`Pendiente a Cantos Pintados`** → crea `ServicioExterno` de cantos pintados (si no existe) y lo asocia a lote/proveedor correspondiente.
@@ -533,7 +561,9 @@ Se consultan con `Parametro.get(clave, default)`. Claves usadas en costeo/operac
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Borrador
+    [*] --> Borrador: pedido manual
+    [*] --> Por_Confirmar: checkout web
+    Por_Confirmar --> Pendiente_a_impresión: pago confirmado (ref + fidelidad)
     Borrador --> Pendiente_A_Anticipo: confirmar / flujo comercial
     Pendiente_A_Anticipo --> Pendiente_a_impresión: anticipo registrado (según flujo)
 
@@ -547,6 +577,7 @@ stateDiagram-v2
     Listo_para_Entregar --> Entregado
 
     Borrador --> Cancelado
+    Por_Confirmar --> Cancelado
     Pendiente_A_Anticipo --> Cancelado
     Pendiente_a_impresión --> Cancelado
     Impreso --> Cancelado
@@ -569,6 +600,11 @@ stateDiagram-v2
 - Una `Entrega` agrupa varios pedidos de un **mismo cliente**.
 - Solo se consideran pedidos aptos los que están `Listo para Entregar` y no pertenecen a otra entrega (validación en API v1).
 - Al confirmar entrega se registra el pago/cobro correspondiente y se marcan pedidos como entregados (según servicio).
+
+### Pedidos web y confirmación de pago
+- El checkout público crea pedido(s) en estado **`Por Confirmar`** (sin referencia externa, sin tocar caja ni inventario) y vincula/busca cliente por teléfono.
+- La API `POST /api/v1/pedidos/<id>/confirmar-pago/` registra el pago/anticipo, cambia a **`Pendiente a impresión`**, asigna la referencia externa consecutiva y dispara la fidelidad.
+- La tabla de pedidos en frontend (modo “Por confirmar”) usa esta acción y muestra la referencia devuelta.
 
 ## 18. Costeo, precios y mensajería
 
@@ -621,6 +657,7 @@ El costeador puede recibir `parametros` y `tasa_cambio` precargados; si no, cons
   - Se registra `costo_total = cantidad * costo_unitario`.
 - **Compras de material:** al registrar compras (según vista/flujo) se crea entrada de inventario y egreso de caja; puede generar lotes de consumo fraccionados.
 - **Lotes de consumo:** estados `CERRADO`, `EN_USO`, `AGOTADO`; apertura de lote registra consumo/ajustes de stock de consumo según flujo implementado.
+- **Consumo por rango:** si `Material.consumo_por_rango` está activo, cada salida abre un envase que se consume hasta la siguiente salida del mismo material; el movimiento se marca `es_consumo_rango` y `pedido_hasta` cierra el rango. El costo del envase se reparte entre los pedidos del rango con peso `páginas × cantidad` mediante `core.services.asignaciones_consumo_rango` (solo rangos cerrados).
 - **Consumo automático por pedido:** `ServicioInventario.consumir_materiales_pedido` consume **esquineros** al entregar cuando el pedido lleva esquineros o cantos tintados (cantidad parametrizable). Hojas, tinta y pegamento se controlan manualmente.
 
 ## 20. Finanzas, caja y divisas
@@ -654,6 +691,7 @@ El costeador puede recibir `parametros` y `tasa_cambio` precargados; si no, cons
 - Cada cliente puede tener `TarjetaFidelidad` con `token` público UUID.
 - **Expiración:** si hay sellos y la última compra supera el plazo, los sellos expiran (se registran evento `EXPIRACION`).
 - **Registro de compra:** otorga sellos (según cantidad del pedido) sin superar la meta; al alcanzar la meta otorga bono y registra `OTORGAMIENTO`. No otorga sellos si el pedido ya los tiene otorgados o si se aplicó bono de fidelidad.
+- **Pedidos web:** al confirmar un pedido `Por Confirmar` y pasarlo a `Pendiente a impresión`, se ejecuta `ServicioFidelidad.registrar_compra`; si el cliente no existe como tarjeta se crea, y si ya existe se reutiliza y acumula sellos. Aplica a la UI, API y cambios masivos.
 - **Aplicación de bono:** descuenta del saldo de bono, reinicia sellos a 0 y registra `CANJE`.
 - **Ajuste manual:** permite modificar sellos/bono con límites y actualiza fecha de última compra.
 
@@ -678,6 +716,7 @@ El costeador puede recibir `parametros` y `tasa_cambio` precargados; si no, cons
 - **Lotes de servicio:** agrupan servicios por proveedor/tipo; se reutiliza lote abierto reciente (ventana de 2 horas) o se crea uno nuevo; numeración automática diaria/secuencial.
 - **Cuentas por pagar:** servicios no pagados (`SOLICITADO`/`RECIBIDO`) generan deuda.
 - **Pagos:** al pagar servicios se registran egresos en caja y se actualizan estados/fechas; puede cerrarse el lote cuando todos los servicios quedan pagados.
+- **Pago con propina:** `ServicioFinanzas.pagar_proveedor` acepta `monto_pagado`; si supera la deuda, el excedente se registra como egreso separado de categoría `GASTO_OPERATIVO` (propina) y no como parte del pago del servicio.
 - **Órdenes de compra (materiales):** flujo `BORRADOR` → `RECIBIDA` (impacta inventario y caja) o `CANCELADA`.
 
 ## 24. Dashboard, KPIs y exportación IA
@@ -773,6 +812,21 @@ El costeador puede recibir `parametros` y `tasa_cambio` precargados; si no, cons
 - **Preview de WhatsApp:** `generateMetadata` del detalle usa `imagen_base || imagen` con `normalizarUrlImagen` (Google Drive/Dropbox) para `og:image`/`twitter:image`; la imagen debe ser pública y accesible por URL absoluta.
 - **Ocultar libro del catálogo:** `Book.oculto_catalogo` (migración `pedidos/migrations/0021_book_oculto_catalogo.py`) se marca en “Editar libro”; el libro sigue disponible para pedidos internos, pero desaparece de `/catalogo`, del detalle público, de recomendaciones y del catálogo PDF.
 
+### Asistente de catálogo y solicitud de libros
+- **Chat flotante:** nuevo `ChatWidget` montado en `/catalogo` (botón “Consúltanos si tienes dudas”), con streaming, sugerencias, historial en `sessionStorage`, reinicio y límite de 20 mensajes. No tapa el carrito (`z-[100]`).
+- **BFF OpenRouter:** `/api/chat-catalogo` mantiene la key en servidor, usa `google/gemini-2.5-flash-lite`, responde en streaming y limita a 150 tokens. Su prompt incluye reglas de negocio y tarifas de mensajería (cacheadas 10 min).
+- **Solicitud de libro no disponible:** `/catalogo/solicitud` abre WhatsApp con título/autor para consultar disponibilidad; el chat enlaza allí cuando no encuentra el libro.
+
+### Checkout público sin JWT
+- Se agregaron proxies Next públicos: `POST /api/catalogo/checkout` y `GET /api/configuracion/mensajeria`.
+- `checkout/page.tsx` ahora usa `crearPedidoPublico()` (`lib/catalogos.ts`) y `fetchTarifasMensajeria()` (`lib/mensajeria.ts`) en lugar de `apiFetch`; de este modo el catálogo no requiere sesión y desaparece el error “No autenticado”.
+- Los proxies reenvían a Django sin `Authorization` y soportan `VERCEL_BYPASS_SECRET` cuando aplica.
+
+### Referencia externa y fidelidad en pedidos web
+- **Referencia externa automática:** `ServicioPedido.siguiente_referencia_externa()` calcula el siguiente número (máximo actual + 1) y `cambiar_estado` lo asigna al pasar de `Por Confirmar` a `Pendiente a impresión`. El helper `_siguiente_referencia()` de `pedidos/views.py` delega en el servicio y el frontend muestra la referencia devuelta por la API.
+- **Fidelidad:** la misma transición llama a `ServicioFidelidad.registrar_compra(pedido)`, por lo que los pedidos web crean tarjeta si el cliente no la tenía o acumulan sellos si ya existía. El flag `sellos_fidelidad_otorgados` garantiza idempotencia.
+- **Tests:** nuevos casos en `pedidos/tests.py` para creación de tarjeta, acumulación de sellos, otorgamiento de bono y reintento sin duplicados.
+
 ### Panel de configuración
 - Nueva ruta privada `/configuracion` con pestañas **Parámetros**, **Banners** y **Decoración**, accesible desde el menú “Sistema” del sidebar.
 - Los parámetros de negocio se editan sin entrar al admin de Django mediante `GET|PUT /api/v1/configuracion/parametros/`.
@@ -784,6 +838,13 @@ El costeador puede recibir `parametros` y `tasa_cambio` precargados; si no, cons
 - `precio_usd_recomendado` en `pedidos/services.py`, botón “Usar precio USD sugerido” en `LibroModal`, autocompletado en `NuevoPedidoModal` y comando `actualizar_precios.py` con `--dry-run`/`--solo-usd`.
 - **Acabados en pedidos:** el recargo de esquineros/cantos se suma al precio CUP del pedido (+300/+500/+800 para esquineros, según base), igual que en el catálogo; el precio USD base del libro/pedido no se recalcula al marcar esquineros.
 
+### Operación, inventario y proveedores
+- **Limpieza de pedidos web:** comando `limpiar_pedidos_pendientes` + disparo diario desde `core.middleware`; elimina `Por Confirmar` con más de 5 días y guarda la fecha en el parámetro `ultima_limpieza_pedidos`.
+- **Consumo por rango:** `Material.consumo_por_rango` y los campos `es_consumo_rango`/`pedido_hasta` de `MovimientoInventario` permiten prorratear envases de consumo masivo entre pedidos por `páginas × cantidad`; se refleja en el historial de inventario y en los costos del dashboard.
+- **Pagos a proveedores con propina:** si se paga más que la deuda, la diferencia queda como gasto operativo independiente, manteniendo el pago del servicio con su monto exacto.
+- **Precios con `Parametro`:** se normaliza a `Decimal` el valor de `precio_portada` (puede venir como texto) para evitar errores de tipo en proyecciones de deuda.
+
 ### Verificación reciente
-- Backend: `manage.py check`, `makemigrations --check --dry-run` y 32 tests de `core` OK (con stub de `qrcode` en entornos Linux/WSL).
-- Frontend: ESLint dirigido a los archivos modificados sin errores y `npm run build` OK.
+- Backend: `manage.py check`, `makemigrations --check --dry-run` y **79 tests OK** (incluye fidelidad, referencia externa, dashboard y comandos).
+- Frontend: ESLint dirigido a los archivos modificados sin errores, `npx tsc --noEmit` y `npm run build` OK.
+- Chat: build de Next sin exponer `OPENROUTER_API_KEY` en el bundle estático.
