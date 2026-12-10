@@ -31,6 +31,11 @@ export type BannerInput = {
 
 export type TemaCatalogo = "navidad" | "halloween" | "ninguno";
 
+export type AcabadosConfig = {
+  esquineros: boolean;
+  cantos_pintados: boolean;
+};
+
 export async function fetchParametros(): Promise<ParametroAdmin[]> {
   const data = await apiFetch<{ parametros: ParametroAdmin[] }>("configuracion/parametros/");
   return data.parametros ?? [];
@@ -85,4 +90,32 @@ export async function guardarTemaCatalogo(tema: TemaCatalogo): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ tema }),
   });
+}
+
+export async function fetchAcabadosConfig(): Promise<AcabadosConfig> {
+  const data = await apiFetch<AcabadosConfig>("configuracion/acabados/");
+  return {
+    esquineros: data?.esquineros !== false,
+    cantos_pintados: data?.cantos_pintados !== false,
+  };
+}
+
+export async function guardarAcabadosConfig(config: AcabadosConfig): Promise<void> {
+  await apiFetch("configuracion/acabados/", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+}
+
+export async function fetchAcabadosConfigPublic(signal?: AbortSignal): Promise<AcabadosConfig> {
+  try {
+    const res = await fetch("/api/catalogo/acabados", { signal, cache: "no-store", headers: { Accept: "application/json" } });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok || !payload?.ok) return { esquineros: true, cantos_pintados: true };
+    const d = payload.data || {};
+    return { esquineros: d.esquineros !== false, cantos_pintados: d.cantos_pintados !== false };
+  } catch {
+    return { esquineros: true, cantos_pintados: true };
+  }
 }

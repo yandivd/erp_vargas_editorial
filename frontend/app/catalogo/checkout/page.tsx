@@ -22,7 +22,8 @@ import {
   fetchTarifasMensajeria,
   setTarifasMensajeria,
 } from "@/lib/mensajeria";
-import { escribirCarrito, precioItemCup, precioItemUsd, useCarrito, useFavoritos } from "@/lib/tienda";
+import { escribirCarrito, precioItemCup, precioItemUsd, sanitizarCarritoPorConfig, sanitizarItemPorConfig, useCarrito, useFavoritos } from "@/lib/tienda";
+import { fetchAcabadosConfigPublic, type AcabadosConfig } from "@/lib/configuracion";
 
 const DIRECCION_LOCAL = "Calle 55 e/ 40 y 42 No 4008 Artemisa, Artemisa";
 const DATOS_CLIENTE_KEY = "datos_cliente_vargas";
@@ -101,8 +102,10 @@ function guardarDatosCliente(formulario: Formulario) {
 }
 
 export default function CheckoutPage() {
-  const items = useCarrito();
+  const carritoItems = useCarrito();
   const favoritos = useFavoritos();
+  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
+  const items = useMemo(() => sanitizarCarritoPorConfig(carritoItems, acabadosConfig), [carritoItems, acabadosConfig]);
   const [libros, setLibros] = useState<Record<number, LibroPublico>>({});
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -146,8 +149,15 @@ export default function CheckoutPage() {
         setTarifasVersion((v) => v + 1);
       })
       .catch(() => undefined);
+    fetchAcabadosConfigPublic(c.signal).then(setAcabadosConfig);
     return () => c.abort();
   }, []);
+
+  useEffect(() => {
+    if (carritoItems.length === 0) return;
+    const saneado = sanitizarCarritoPorConfig(carritoItems, acabadosConfig);
+    if (JSON.stringify(saneado) !== JSON.stringify(carritoItems)) escribirCarrito(saneado);
+  }, [acabadosConfig, carritoItems]);
 
   useEffect(() => {
     const ids = Array.from(new Set(items.map((item) => item.libroId)));

@@ -708,6 +708,20 @@ TEMA_DECORACION_MAP = {'1': 'navidad', '2': 'halloween', '0': 'ninguno'}
 TEMA_DECORACION_REVERSE = {v: k for k, v in TEMA_DECORACION_MAP.items()}
 
 
+def _acabados_config():
+    def _on(clave, default=True):
+        val = Parametro.get(clave, Decimal('1') if default else Decimal('0'))
+        try:
+            return Decimal(str(val)) != Decimal('0')
+        except Exception:
+            return default
+    esquineros = _on('acabado_esquineros_habilitado', True)
+    cantos = _on('acabado_cantos_pintados_habilitado', True)
+    # si cantos está habilitado pero esquineros no, los cantos igual implican esquineros;
+    # la disponibilidad de la opción se controla por separado.
+    return {'esquineros': esquineros, 'cantos_pintados': cantos}
+
+
 @api_view(['GET', 'PUT'])
 @permission_classes([AllowAny])
 def configuracion_mensajeria(request):
@@ -766,6 +780,27 @@ def configuracion_decoracion(request):
         key = '1'
     tema = TEMA_DECORACION_MAP.get(key, 'navidad')
     return Response({'ok': True, 'data': {'tema': tema}})
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([AllowAny])
+def configuracion_acabados(request):
+    if request.method == 'PUT':
+        if not request.user or not request.user.is_authenticated:
+            return Response({'ok': False, 'error': 'Autenticación requerida.'}, status=status.HTTP_401_UNAUTHORIZED)
+        esquineros = _config_bool(request.data.get('esquineros'), True)
+        cantos = _config_bool(request.data.get('cantos_pintados'), True)
+        Parametro.objects.update_or_create(
+            clave='acabado_esquineros_habilitado',
+            defaults={'valor': Decimal('1') if esquineros else Decimal('0'), 'descripcion': 'Habilitar opción de esquineros en catálogo'},
+        )
+        Parametro.objects.update_or_create(
+            clave='acabado_cantos_pintados_habilitado',
+            defaults={'valor': Decimal('1') if cantos else Decimal('0'), 'descripcion': 'Habilitar opción de cantos pintados en catálogo'},
+        )
+        return Response({'ok': True, 'data': {'esquineros': esquineros, 'cantos_pintados': cantos}})
+
+    return Response({'ok': True, 'data': _acabados_config()})
 
 
 def _config_bool(valor, default=False):

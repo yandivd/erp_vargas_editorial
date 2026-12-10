@@ -5,7 +5,7 @@ import { Gift, Loader2, Minus, Plus, Trash2 } from "lucide-react";
 import SantaIcon from "@/components/catalogos/SantaIcon";
 import type { LibroPublico } from "@/lib/catalogos";
 import { money } from "@/lib/format";
-import type { CarritoItem } from "@/lib/tienda";
+import type { AcabadosConfig, CarritoItem } from "@/lib/tienda";
 
 type CartDrawerProps = {
   abierto: boolean;
@@ -21,6 +21,7 @@ type CartDrawerProps = {
   onCantidad: (item: CarritoItem, delta: number) => void;
   onQuitar: (item: CarritoItem) => void;
   onVaciar: () => void;
+  acabadosConfig?: AcabadosConfig;
 };
 
 export default function CartDrawer({
@@ -34,6 +35,7 @@ export default function CartDrawer({
   onCantidad,
   onQuitar,
   onVaciar,
+  acabadosConfig = { esquineros: true, cantos_pintados: true },
 }: CartDrawerProps) {
   if (!abierto) {
     return null;
@@ -85,8 +87,8 @@ export default function CartDrawer({
                     </div>
                     <p className="truncate text-sm text-slate-400">{libro ? libro.autor || "Autor desconocido" : "No disponible"}</p>
                     <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                      {item.esquineros || item.cantosPintados ? <span className="rounded-full bg-white/10 px-2 py-1 font-semibold text-slate-300">Esquineros</span> : null}
-                      {item.cantosPintados ? <span className="rounded-full bg-white/10 px-2 py-1 font-semibold text-slate-300">Cantos pintados</span> : null}
+                      {acabadosConfig.esquineros && (item.esquineros || item.cantosPintados) ? <span className="rounded-full bg-white/10 px-2 py-1 font-semibold text-slate-300">Esquineros</span> : null}
+                      {acabadosConfig.cantos_pintados && item.cantosPintados ? <span className="rounded-full bg-white/10 px-2 py-1 font-semibold text-slate-300">Cantos pintados</span> : null}
                     </div>
                     <p className="mt-2 text-sm text-slate-400">{money(precioUnitario, "CUP")} por unidad</p>
                   </div>

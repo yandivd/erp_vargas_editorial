@@ -12,6 +12,21 @@ export type CarritoItem = {
   cantosPintados: boolean;
 };
 
+export type AcabadosConfig = {
+  esquineros: boolean;
+  cantos_pintados: boolean;
+};
+
+export function sanitizarItemPorConfig(item: CarritoItem, cfg: AcabadosConfig): CarritoItem {
+  const cantosPintados = cfg.cantos_pintados && item.cantosPintados;
+  const esquineros = cfg.esquineros && (item.esquineros || cantosPintados);
+  return { ...item, cantosPintados, esquineros };
+}
+
+export function sanitizarCarritoPorConfig(carrito: CarritoItem[], cfg: AcabadosConfig): CarritoItem[] {
+  return carrito.map((item) => sanitizarItemPorConfig(item, cfg));
+}
+
 function normalizarFavoritos(value: unknown): number[] {
   if (!Array.isArray(value)) {
     return [];

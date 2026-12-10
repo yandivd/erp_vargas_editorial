@@ -777,8 +777,13 @@ class ServicioPedido:
                 if libro is None:
                     raise ValueError('Uno de los libros del carrito no está disponible.')
 
-                lleva_cantos_tintados = bool(item.get('cantos_pintados'))
-                lleva_esquineros = bool(item.get('esquineros')) or lleva_cantos_tintados
+                from core.models import Parametro
+                cantos_hab = str(Parametro.get('acabado_cantos_pintados_habilitado', 1)) != '0'
+                esquineros_hab = str(Parametro.get('acabado_esquineros_habilitado', 1)) != '0'
+                lleva_cantos_tintados = bool(item.get('cantos_pintados')) and cantos_hab
+                lleva_esquineros = bool(item.get('esquineros')) and esquineros_hab
+                if lleva_cantos_tintados and esquineros_hab:
+                    lleva_esquineros = True
                 precio_usd = Decimal(str(libro.precio_usd or 0))
                 precio_base = (precio_usd * tasa).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
                 precio_base = redondear_cup_50(precio_base)
