@@ -6,12 +6,15 @@ import { ImageIcon, ListFilter, Save, Trash2 } from "lucide-react";
 import {
   crearBanner,
   eliminarBanner,
+  fetchAcabadosConfig,
   fetchBannersAdmin,
   fetchParametros,
   fetchTemaCatalogo,
+  guardarAcabadosConfig,
   guardarBanner,
   guardarParametros,
   guardarTemaCatalogo,
+  type AcabadosConfig,
   type BannerAdmin,
   type BannerInput,
   type ParametroEditable,
@@ -19,7 +22,7 @@ import {
 } from "@/lib/configuracion";
 import { normalizarUrlImagen } from "@/lib/libros";
 
-type Seccion = "parametros" | "banners" | "tema";
+type Seccion = "parametros" | "banners" | "tema" | "acabados";
 
 type BorradorBanner = BannerInput;
 
@@ -91,6 +94,7 @@ export default function ConfiguracionClient() {
     imagen_url: "",
   });
   const [tema, setTema] = useState<TemaCatalogo>("navidad");
+  const [acabados, setAcabados] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -100,10 +104,11 @@ export default function ConfiguracionClient() {
     setCargando(true);
     setError(null);
     try {
-      const [parametrosData, bannersData, temaData] = await Promise.all([
+      const [parametrosData, bannersData, temaData, acabadosData] = await Promise.all([
         fetchParametros(),
         fetchBannersAdmin(),
         fetchTemaCatalogo(),
+        fetchAcabadosConfig(),
       ]);
       const existentes = new Map(parametrosData.map((item) => [item.clave, item]));
       const claves = new Set([
@@ -125,6 +130,7 @@ export default function ConfiguracionClient() {
         Object.fromEntries(bannersData.map((banner) => [banner.id, borradorDe(banner)])),
       );
       setTema(temaData);
+      setAcabados(acabadosData);
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -238,6 +244,21 @@ export default function ConfiguracionClient() {
     }
   }
 
+  async function guardarAcabadosActual() {
+    setGuardando(true);
+    setError(null);
+    setMensaje(null);
+    try {
+      await guardarAcabadosConfig(acabados);
+      setMensaje("Opciones de acabados actualizadas.");
+      router.refresh();
+    } catch (requestError) {
+      mensajeError(requestError, "No se pudieron actualizar los acabados.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl">
       <div className="mb-6">
@@ -252,6 +273,7 @@ export default function ConfiguracionClient() {
           { id: "parametros", label: "Parámetros" },
           { id: "banners", label: "Banners" },
           { id: "tema", label: "Decoración" },
+          { id: "acabados", label: "Acabados" },
         ].map((item) => (
           <button
             key={item.id}
@@ -486,6 +508,41 @@ export default function ConfiguracionClient() {
             className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
           >
             <Save className="h-4 w-4" />Guardar tema
+          </button>
+        </section>
+      ) : null}
+
+      {!cargando && seccion === "acabados" ? (
+        <section className="max-w-xl rounded-xl border border-line bg-white p-4 shadow-sm md:p-6">
+          <h2 className="mb-2 text-lg font-bold text-ink">Acabados del catálogo</h2>
+          <p className="mb-4 text-sm text-muted">Si deshabilitas una opción, el cliente no podrá seleccionarla en el carrito.</p>
+          <div className="space-y-3">
+            <label className="flex items-center gap-3 rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={acabados.esquineros}
+                onChange={(e) => setAcabados((p) => ({ ...p, esquineros: e.target.checked }))}
+                className="h-4 w-4 accent-brand"
+              />
+              Habilitar esquineros
+            </label>
+            <label className="flex items-center gap-3 rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={acabados.cantos_pintados}
+                onChange={(e) => setAcabados((p) => ({ ...p, cantos_pintados: e.target.checked }))}
+                className="h-4 w-4 accent-brand"
+              />
+              Habilitar cantos pintados
+            </label>
+          </div>
+          <button
+            type="button"
+            onClick={() => void guardarAcabadosActual()}
+            disabled={guardando}
+            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
+          >
+            <Save className="h-4 w-4" />Guardar acabados
           </button>
         </section>
       ) : null}

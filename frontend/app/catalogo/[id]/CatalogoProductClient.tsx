@@ -10,6 +10,7 @@ import { CatalogoDecoracion } from "@/components/catalogos/CatalogoDecoracion";
 import { fetchRecomendaciones, type LibroPublico } from "@/lib/catalogos";
 import { fetchDecoracionTema, normalizarTemaDecoracion, type TemaDecoracion } from "@/lib/decoracion";
 import { calcularPrecioConAcabados } from "@/lib/costos";
+import { fetchAcabadosConfigPublic, type AcabadosConfig } from "@/lib/configuracion";
 import { money } from "@/lib/format";
 import { escribirCarrito, escribirFavoritos, useCarrito, useFavoritos, type CarritoItem } from "@/lib/tienda";
 
@@ -31,14 +32,20 @@ export default function CatalogoProductClient({ libro }: Props) {
   const [agregado, setAgregado] = useState(false);
   const [modalAcabados, setModalAcabados] = useState(false);
   const [tema, setTema] = useState<TemaDecoracion>("navidad");
+  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
 
   useEffect(() => {
     const c = new AbortController();
     fetchDecoracionTema(c.signal).then((t) => setTema(normalizarTemaDecoracion(t)));
+    fetchAcabadosConfigPublic(c.signal).then(setAcabadosConfig);
     return () => c.abort();
   }, []);
 
-  const esquinerosEfectivos = esquineros || cantosPintados;
+  const cantosHabilitados = acabadosConfig.cantos_pintados;
+  const esquinerosHabilitados = acabadosConfig.esquineros;
+  const cantosPintadosSel = cantosHabilitados && cantosPintados;
+  const esquinerosSel = esquinerosHabilitados && esquineros;
+  const esquinerosEfectivos = esquinerosSel || (cantosPintadosSel && esquinerosHabilitados);
   const favorito = favoritos.includes(libro.id);
 
   useEffect(() => {
@@ -65,7 +72,7 @@ export default function CatalogoProductClient({ libro }: Props) {
   }, [libro.id, favoritos]);
 
   const precioBase = Number(libro.precio_cup_referencia ?? libro.precio_cup ?? libro.precio);
-  const precioUnitario = calcularPrecioConAcabados(precioBase, cantosPintados, esquinerosEfectivos);
+  const precioUnitario = calcularPrecioConAcabados(precioBase, cantosPintadosSel, esquinerosEfectivos);
   const total = precioUnitario * cantidad;
   const incrementoEsquineros = calcularPrecioConAcabados(precioBase, false, true) - precioBase;
   const incrementoCantos = calcularPrecioConAcabados(precioBase, true, false) - precioBase;
@@ -84,7 +91,7 @@ export default function CatalogoProductClient({ libro }: Props) {
       libroId: libro.id,
       cantidad,
       esquineros: esquinerosEfectivos,
-      cantosPintados,
+      cantosPintados: cantosPintadosSel,
     };
     const existente = carrito.find((item) => mismoItem(item, nuevoItem));
     escribirCarrito(
@@ -162,6 +169,7 @@ export default function CatalogoProductClient({ libro }: Props) {
                 </div>
 
                 <div className="mt-5 space-y-3">
+                  {(cantosHabilitados || esquinerosHabilitados) ? (
                   <button
                     type="button"
                     onClick={() => setModalAcabados(true)}
@@ -170,39 +178,44 @@ export default function CatalogoProductClient({ libro }: Props) {
                     <Info className="h-4 w-4" aria-hidden="true" />
                     ¿Qué son los cantos tintados y los esquineros?
                   </button>
+                  ) : null}
 
+                  {cantosHabilitados ? (
                   <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 transition hover:bg-slate-50">
                     <input
                       type="checkbox"
-                      checked={cantosPintados}
+                      checked={cantosPintadosSel}
                       onChange={(event) => setCantosPintados(event.target.checked)}
                       className="mt-1 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
                     />
                     <span>
                       <span className="block text-sm font-semibold text-ink">Cantos pintados</span>
-                      <span className="text-xs text-muted">Incluye esquineros · +{money(incrementoCantos, "CUP")}</span>
+                      <span className="text-xs text-muted">{esquinerosHabilitados ? "Incluye esquineros · " : ""}+{money(incrementoCantos, "CUP")}</span>
                     </span>
                   </label>
+                  ) : null}
 
+                  {esquinerosHabilitados ? (
                   <label
                     className={`flex items-start gap-3 rounded-lg border border-line p-3 transition ${
-                      cantosPintados ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-slate-50"
+                      cantosPintadosSel ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-slate-50"
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={esquinerosEfectivos}
-                      disabled={cantosPintados}
+                      disabled={cantosPintadosSel}
                       onChange={(event) => setEsquineros(event.target.checked)}
                       className="mt-1 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
                     />
                     <span>
                       <span className="block text-sm font-semibold text-ink">Esquineros</span>
                       <span className="text-xs text-muted">
-                        {cantosPintados ? "Incluidos con cantos pintados" : `+${money(incrementoEsquineros, "CUP")}`}
+                        {cantosPintadosSel ? "Incluidos con cantos pintados" : `+${money(incrementoEsquineros, "CUP")}`}
                       </span>
                     </span>
                   </label>
+                  ) : null}
                 </div>
 
                 <div className="mt-5 flex items-center justify-between rounded-lg bg-slate-50 p-3">

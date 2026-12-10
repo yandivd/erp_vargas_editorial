@@ -14,7 +14,8 @@ import { CatalogoDecoracion } from "@/components/catalogos/CatalogoDecoracion";
 import { fetchBanners, type BannerPublico } from "@/lib/banners";
 import { fetchCatalogoLibro, fetchCatalogoPage, fetchRecomendaciones, type LibroPublico } from "@/lib/catalogos";
 import { fetchDecoracionTema, normalizarTemaDecoracion, type TemaDecoracion } from "@/lib/decoracion";
-import { escribirCarrito, escribirFavoritos, precioItem, useCarrito, useFavoritos, type CarritoItem } from "@/lib/tienda";
+import { escribirCarrito, escribirFavoritos, precioItem, sanitizarCarritoPorConfig, useCarrito, useFavoritos, type CarritoItem } from "@/lib/tienda";
+import { fetchAcabadosConfigPublic, type AcabadosConfig } from "@/lib/configuracion";
 
 const PER_PAGE = 20;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -41,12 +42,14 @@ export default function CatalogoPage() {
   const [tab, setTab] = useState<TabId>(tabParam === "favoritos" ? "favoritos" : "catalogo");
   const [carritoAbierto, setCarritoAbierto] = useState(tabParam === "carrito" || searchParams.get("carrito") === "1");
   const [tema, setTema] = useState<TemaDecoracion>("navidad");
+  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
   const [banners, setBanners] = useState<BannerPublico[]>([]);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
 
   useEffect(() => {
     const c = new AbortController();
     fetchDecoracionTema(c.signal).then((t) => setTema(normalizarTemaDecoracion(t)));
+    fetchAcabadosConfigPublic(c.signal).then(setAcabadosConfig);
     return () => c.abort();
   }, []);
 
@@ -76,6 +79,13 @@ export default function CatalogoPage() {
   const favoritos = useFavoritos();
   const carrito = useCarrito();
   const favoritosSet = useMemo(() => new Set(favoritos), [favoritos]);
+
+  useEffect(() => {
+    if (carrito.length === 0) return;
+    const saneado = sanitizarCarritoPorConfig(carrito, acabadosConfig);
+    const changed = JSON.stringify(saneado) !== JSON.stringify(carrito);
+    if (changed) escribirCarrito(saneado);
+  }, [acabadosConfig, carrito]);
 
   // Recomendaciones personalizadas
   const [recomendados, setRecomendados] = useState<LibroPublico[]>([]);
@@ -507,6 +517,7 @@ export default function CatalogoPage() {
         onCantidad={actualizarCantidad}
         onQuitar={quitarDelCarrito}
         onVaciar={vaciarCarrito}
+        acabadosConfig={acabadosConfig}
       />
     </div>
   );

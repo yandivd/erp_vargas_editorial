@@ -92,6 +92,7 @@ urlpatterns = [
     path('configuracion/banners/', views.configuracion_banners, name='configuracion_banners'),
     path('configuracion/banners/<int:pk>/', views.configuracion_banner_detalle, name='configuracion_banner_detalle'),
     path('configuracion/parametros/', views.configuracion_parametros, name='configuracion_parametros'),
+    path('configuracion/acabados/', views.configuracion_acabados, name='configuracion_acabados'),
     path('configuracion/mensajeria/', views.configuracion_mensajeria, name='configuracion_mensajeria'),
     path('tienda/', views.tienda, name='tienda'),
     path('tienda/<int:pk>/vender/', views.tienda_vender, name='tienda_vender'),
