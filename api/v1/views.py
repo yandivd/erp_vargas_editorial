@@ -652,6 +652,8 @@ def catalogo_libro(request, pk):
 @authentication_classes([])
 @permission_classes([AllowAny])
 def checkout_publico(request):
+    if not _catalogo_config()['habilitado']:
+        return Response({'ok': False, 'error': 'El catálogo está cerrado en este momento.'}, status=status.HTTP_403_FORBIDDEN)
     serializer = CheckoutPublicoSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(
@@ -730,6 +732,20 @@ def _acabados_config():
     # si cantos está habilitado pero esquineros no, los cantos igual implican esquineros;
     # la disponibilidad de la opción se controla por separado.
     return {'esquineros': esquineros, 'cantos_pintados': cantos}
+
+
+CATALOGO_MENSAJE_DEFAULT = "Hoy estamos cerrados. Pero pronto volveremos. Gracias."
+
+
+def _catalogo_config():
+    raw = Parametro.get('catalogo_habilitado', Decimal('1'))
+    try:
+        habilitado = Decimal(str(raw)) != Decimal('0')
+    except Exception:
+        habilitado = str(raw).strip() not in ('0', '0.0', '0.0000', 'false', 'False')
+    p = Parametro.objects.filter(clave='catalogo_mensaje_cerrado').first()
+    mensaje = ((p.descripcion or '').strip() if p else '') or CATALOGO_MENSAJE_DEFAULT
+    return {'habilitado': habilitado, 'mensaje': mensaje}
 
 
 @api_view(['GET', 'PUT'])
@@ -811,6 +827,28 @@ def configuracion_acabados(request):
         return Response({'ok': True, 'data': {'esquineros': esquineros, 'cantos_pintados': cantos}})
 
     return Response({'ok': True, 'data': _acabados_config()})
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([AllowAny])
+def configuracion_catalogo(request):
+    if request.method == 'PUT':
+        if not request.user or not request.user.is_authenticated:
+            return Response({'ok': False, 'error': 'Autenticación requerida.'}, status=status.HTTP_401_UNAUTHORIZED)
+        habilitado = _config_bool(request.data.get('habilitado'), True)
+        mensaje = str(request.data.get('mensaje', '') or '').strip() or CATALOGO_MENSAJE_DEFAULT
+        Parametro.objects.update_or_create(
+            clave='catalogo_habilitado',
+            defaults={'valor': Decimal('1') if habilitado else Decimal('0'), 'descripcion': 'Habilitar catálogo público'},
+        )
+        # Guardamos el mensaje en descripcion para no requerir migración de esquema.
+        Parametro.objects.update_or_create(
+            clave='catalogo_mensaje_cerrado',
+            defaults={'valor': Decimal('0'), 'descripcion': mensaje},
+        )
+        return Response({'ok': True, 'data': {'habilitado': habilitado, 'mensaje': mensaje}})
+
+    return Response({'ok': True, 'data': _catalogo_config()})
 
 
 def _config_bool(valor, default=False):

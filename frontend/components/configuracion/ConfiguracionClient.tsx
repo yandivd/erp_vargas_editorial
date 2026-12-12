@@ -8,21 +8,24 @@ import {
   eliminarBanner,
   fetchAcabadosConfig,
   fetchBannersAdmin,
+  fetchCatalogoConfig,
   fetchParametros,
   fetchTemaCatalogo,
   guardarAcabadosConfig,
   guardarBanner,
+  guardarCatalogoConfig,
   guardarParametros,
   guardarTemaCatalogo,
   type AcabadosConfig,
   type BannerAdmin,
   type BannerInput,
+  type CatalogoConfig,
   type ParametroEditable,
   type TemaCatalogo,
 } from "@/lib/configuracion";
 import { normalizarUrlImagen } from "@/lib/libros";
 
-type Seccion = "parametros" | "banners" | "tema" | "acabados";
+type Seccion = "parametros" | "banners" | "tema" | "acabados" | "catalogo";
 
 type BorradorBanner = BannerInput;
 
@@ -95,6 +98,7 @@ export default function ConfiguracionClient() {
   });
   const [tema, setTema] = useState<TemaCatalogo>("navidad");
   const [acabados, setAcabados] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
+  const [catalogo, setCatalogo] = useState<CatalogoConfig>({ habilitado: true, mensaje: "Hoy estamos cerrados. Pero pronto volveremos. Gracias." });
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -104,11 +108,12 @@ export default function ConfiguracionClient() {
     setCargando(true);
     setError(null);
     try {
-      const [parametrosData, bannersData, temaData, acabadosData] = await Promise.all([
+      const [parametrosData, bannersData, temaData, acabadosData, catalogoData] = await Promise.all([
         fetchParametros(),
         fetchBannersAdmin(),
         fetchTemaCatalogo(),
         fetchAcabadosConfig(),
+        fetchCatalogoConfig(),
       ]);
       const existentes = new Map(parametrosData.map((item) => [item.clave, item]));
       const claves = new Set([
@@ -131,6 +136,7 @@ export default function ConfiguracionClient() {
       );
       setTema(temaData);
       setAcabados(acabadosData);
+      setCatalogo(catalogoData);
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -259,6 +265,21 @@ export default function ConfiguracionClient() {
     }
   }
 
+  async function guardarCatalogoActual() {
+    setGuardando(true);
+    setError(null);
+    setMensaje(null);
+    try {
+      await guardarCatalogoConfig(catalogo);
+      setMensaje(catalogo.habilitado ? "Catálogo habilitado." : "Catálogo deshabilitado.");
+      router.refresh();
+    } catch (requestError) {
+      mensajeError(requestError, "No se pudo actualizar el estado del catálogo.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl">
       <div className="mb-6">
@@ -274,6 +295,7 @@ export default function ConfiguracionClient() {
           { id: "banners", label: "Banners" },
           { id: "tema", label: "Decoración" },
           { id: "acabados", label: "Acabados" },
+          { id: "catalogo", label: "Catálogo" },
         ].map((item) => (
           <button
             key={item.id}
@@ -543,6 +565,49 @@ export default function ConfiguracionClient() {
             className="mt-5 inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
           >
             <Save className="h-4 w-4" />Guardar acabados
+          </button>
+        </section>
+      ) : null}
+
+      {!cargando && seccion === "catalogo" ? (
+        <section className="max-w-xl rounded-xl border border-line bg-white p-4 shadow-sm md:p-6">
+          <h2 className="mb-2 text-lg font-bold text-ink">Catálogo público</h2>
+          <p className="mb-4 text-sm text-muted">Controla si los clientes pueden ver el catálogo y hacer pedidos.</p>
+
+          <label className="flex items-center justify-between gap-4 rounded-lg border border-line px-4 py-3">
+            <span>
+              <span className="block text-sm font-semibold text-ink">Catálogo habilitado</span>
+              <span className="block text-xs text-muted">{catalogo.habilitado ? "Los clientes pueden navegar y comprar." : "Los clientes verán la pantalla de cerrado."}</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={catalogo.habilitado}
+              onClick={() => setCatalogo((p) => ({ ...p, habilitado: !p.habilitado }))}
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition ${catalogo.habilitado ? "bg-emerald-500" : "bg-slate-300"}`}
+            >
+              <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${catalogo.habilitado ? "translate-x-6" : "translate-x-1"}`} />
+            </button>
+          </label>
+
+          <label className="mt-4 block text-sm font-semibold text-ink">
+            Mensaje cuando esté cerrado
+            <textarea
+              className={inputClass}
+              rows={3}
+              value={catalogo.mensaje}
+              onChange={(e) => setCatalogo((p) => ({ ...p, mensaje: e.target.value }))}
+              placeholder="Hoy estamos cerrados. Pero pronto volveremos. Gracias."
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => void guardarCatalogoActual()}
+            disabled={guardando}
+            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
+          >
+            <Save className="h-4 w-4" />Guardar estado del catálogo
           </button>
         </section>
       ) : null}

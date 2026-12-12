@@ -36,6 +36,11 @@ export type AcabadosConfig = {
   cantos_pintados: boolean;
 };
 
+export type CatalogoConfig = {
+  habilitado: boolean;
+  mensaje: string;
+};
+
 export async function fetchParametros(): Promise<ParametroAdmin[]> {
   const data = await apiFetch<{ parametros: ParametroAdmin[] }>("configuracion/parametros/");
   return data.parametros ?? [];
@@ -118,4 +123,20 @@ export async function fetchAcabadosConfigPublic(signal?: AbortSignal): Promise<A
   } catch {
     return { esquineros: true, cantos_pintados: true };
   }
+}
+
+export async function fetchCatalogoConfig(): Promise<CatalogoConfig> {
+  const data = await apiFetch<CatalogoConfig>("configuracion/catalogo/");
+  return {
+    habilitado: data?.habilitado !== false,
+    mensaje: typeof data?.mensaje === "string" && data.mensaje.trim() ? data.mensaje : "Hoy estamos cerrados. Pero pronto volveremos. Gracias.",
+  };
+}
+
+export async function guardarCatalogoConfig(config: CatalogoConfig): Promise<void> {
+  await apiFetch("configuracion/catalogo/", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
 }
