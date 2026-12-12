@@ -31,6 +31,17 @@ export type EntregaPedido = {
   anticipo_recibido: string;
   saldo_pendiente: string;
   estado_nombre: string;
+  tipo_entrega?: 'DOMICILIO_PROPIO' | 'DOMICILIO_OTRO' | 'LOCAL';
+  calle?: string;
+  entre_calles?: string;
+  edificio?: string;
+  apto_o_casa?: string;
+  es_edificio?: boolean;
+  nombre_receptor?: string;
+  telefono_receptor?: string;
+  telefono_entrega?: string;
+  direccion_entrega_completa?: string;
+  direccion_entrega?: string;
   servicios_externos: ServicioExternoPedido[];
 };
 

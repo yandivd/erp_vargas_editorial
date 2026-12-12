@@ -713,7 +713,9 @@ class ServicioPedido:
             ServicioPedido.crear_servicio_encuadernado(pedido)
 
     @staticmethod
-    def crear_pedido_por_confirmar(*, cliente_nombre, telefono, provincia='', municipio='', direccion='', notas='', items=None, mensaje_cliente=''):
+    def crear_pedido_por_confirmar(*, cliente_nombre, telefono, provincia='', municipio='', direccion='', notas='', items=None, mensaje_cliente='',
+                                   calle='', entre_calles='', edificio='', apto_o_casa='', es_edificio=False,
+                                   tipo_entrega='DOMICILIO_PROPIO', entrega_otra_persona=False, nombre_receptor='', telefono_receptor='', direccion_receptor=''):
         """Crea pedido(s) públicos en estado Por Confirmar sin tocar caja ni inventario."""
         from core.services import tasa_cambio
 
@@ -728,12 +730,56 @@ class ServicioPedido:
         provincia = (provincia or '').strip()
         municipio = (municipio or '').strip()
         direccion = (direccion or '').strip()
-        if municipio and not provincia:
-            provincia = provincia_para_municipio(municipio) or ''
-        if provincia and provincia not in MUNICIPIOS_POR_PROVINCIA:
-            raise ValueError('Provincia inválida.')
-        if municipio and provincia and municipio not in MUNICIPIOS_POR_PROVINCIA.get(provincia, []):
-            raise ValueError('El municipio no pertenece a la provincia seleccionada.')
+        calle = (calle or '').strip()
+        entre_calles = (entre_calles or '').strip()
+        edificio = (edificio or '').strip()
+        apto_o_casa = (apto_o_casa or '').strip()
+        es_edificio = bool(es_edificio)
+        tipo_entrega = (tipo_entrega or 'DOMICILIO_PROPIO').strip().upper()
+        if tipo_entrega not in ('DOMICILIO_PROPIO', 'DOMICILIO_OTRO', 'LOCAL'):
+            tipo_entrega = 'DOMICILIO_OTRO' if entrega_otra_persona else 'DOMICILIO_PROPIO'
+        if entrega_otra_persona:
+            tipo_entrega = 'DOMICILIO_OTRO'
+        entrega_otra_persona = tipo_entrega == 'DOMICILIO_OTRO'
+        nombre_receptor = (nombre_receptor or '').strip()
+        telefono_receptor = (telefono_receptor or '').strip()
+        direccion_receptor = (direccion_receptor or '').strip()
+        if tipo_entrega == 'LOCAL':
+            provincia = ''
+            municipio = ''
+            calle = entre_calles = edificio = apto_o_casa = ''
+            es_edificio = False
+            direccion_final = direccion or ''
+            direccion_entrega_completa = direccion_final
+            nombre_receptor = ''
+            telefono_receptor = ''
+        else:
+            if municipio and not provincia:
+                provincia = provincia_para_municipio(municipio) or ''
+            if provincia and provincia not in MUNICIPIOS_POR_PROVINCIA:
+                raise ValueError('Provincia inválida.')
+            if municipio and provincia and municipio not in MUNICIPIOS_POR_PROVINCIA.get(provincia, []):
+                raise ValueError('El municipio no pertenece a la provincia seleccionada.')
+
+            partes_dir = []
+            if calle:
+                partes_dir.append(f"Calle {calle}")
+            if entre_calles:
+                partes_dir.append(f"e/ {entre_calles}")
+            if es_edificio and edificio:
+                partes_dir.append(f"Edif. {edificio}")
+            if apto_o_casa:
+                partes_dir.append(("Apto " if es_edificio else "Casa ") + apto_o_casa)
+            direccion_compuesta = ', '.join(partes_dir).strip()
+            direccion_final = direccion_compuesta or direccion
+            if entrega_otra_persona:
+                if not nombre_receptor or not telefono_receptor or not (direccion_receptor or direccion_final):
+                    raise ValueError('Los datos del receptor son obligatorios cuando la entrega es para otra persona.')
+                direccion_entrega_completa = direccion_receptor or direccion_final
+            else:
+                nombre_receptor = ''
+                telefono_receptor = ''
+                direccion_entrega_completa = direccion_final
 
         estado = ServicioPedido.obtener_o_crear_estado_por_confirmar()
         tasa, _ = tasa_cambio()
@@ -804,8 +850,17 @@ class ServicioPedido:
                     anticipo_recibido=Decimal('0'),
                     saldo_pendiente=precio_venta,
                     estado=estado,
-                    direccion_entrega=direccion,
-                    telefono_entrega=telefono,
+                    tipo_entrega=tipo_entrega,
+                    direccion_entrega=direccion_final,
+                    telefono_entrega=telefono_receptor if entrega_otra_persona else telefono,
+                    calle=calle,
+                    entre_calles=entre_calles,
+                    edificio=edificio if es_edificio else '',
+                    apto_o_casa=apto_o_casa,
+                    es_edificio=es_edificio,
+                    nombre_receptor=nombre_receptor,
+                    telefono_receptor=telefono_receptor,
+                    direccion_entrega_completa=direccion_entrega_completa,
                     notas=(notas or '').strip(),
                     es_historico=False,
                 )

@@ -222,8 +222,22 @@ class Pedido(models.Model):
     )
 
     # Entrega
+    TIPO_ENTREGA_CHOICES = [
+        ('DOMICILIO_PROPIO', 'Lo recojo yo mismo'),
+        ('DOMICILIO_OTRO', 'Lo recoge otra persona'),
+        ('LOCAL', 'Recoger en el local'),
+    ]
+    tipo_entrega = models.CharField(max_length=20, choices=TIPO_ENTREGA_CHOICES, default='DOMICILIO_PROPIO', verbose_name='Tipo de entrega')
     direccion_entrega = models.TextField(blank=True, verbose_name='Dirección de entrega')
     telefono_entrega = models.CharField(max_length=50, blank=True, verbose_name='Teléfono de entrega')
+    calle = models.CharField(max_length=200, blank=True, verbose_name='Calle')
+    entre_calles = models.CharField(max_length=200, blank=True, verbose_name='Entre calles')
+    edificio = models.CharField(max_length=100, blank=True, verbose_name='Edificio')
+    apto_o_casa = models.CharField(max_length=50, blank=True, verbose_name='Apto o casa')
+    es_edificio = models.BooleanField(default=False, verbose_name='Es edificio')
+    nombre_receptor = models.CharField(max_length=200, blank=True, verbose_name='Nombre del receptor')
+    telefono_receptor = models.CharField(max_length=50, blank=True, verbose_name='Teléfono del receptor')
+    direccion_entrega_completa = models.TextField(blank=True, verbose_name='Dirección de entrega completa')
 
     notas = models.TextField(blank=True, verbose_name='Notas')
 
@@ -316,6 +330,8 @@ class Pedido(models.Model):
 
     @property
     def direccion_completa(self):
+        if self.direccion_entrega_completa:
+            return self.direccion_entrega_completa
         return self.direccion_entrega or (self.cliente.direccion if self.cliente else '') or '—'
 
 

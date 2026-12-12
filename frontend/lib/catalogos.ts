@@ -159,6 +159,16 @@ export type CheckoutPublicoPayload = {
   provincia: string;
   municipio: string;
   direccion: string;
+  calle: string;
+  entre_calles: string;
+  edificio: string;
+  apto_o_casa: string;
+  es_edificio: boolean;
+  tipo_entrega: 'DOMICILIO_PROPIO' | 'DOMICILIO_OTRO' | 'LOCAL';
+  entrega_otra_persona: boolean;
+  nombre_receptor: string;
+  telefono_receptor: string;
+  direccion_receptor: string;
   notas: string;
   mensaje_cliente: string;
   items: CheckoutPublicoItem[];

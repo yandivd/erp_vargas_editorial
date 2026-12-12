@@ -203,6 +203,11 @@ export default async function TicketEntregaPage({ params }: PageProps) {
   }
 
   const entrega = result.data;
+  const primerPedido = entrega.pedidos[0];
+  const tipoEntrega = primerPedido?.tipo_entrega || "DOMICILIO_PROPIO";
+  const direccionEntrega = (primerPedido?.direccion_entrega_completa || primerPedido?.direccion_entrega || entrega.direccion || entrega.cliente_direccion || "—").trim();
+  const receptorNombre = (primerPedido?.nombre_receptor || "").trim();
+  const receptorTelefono = (primerPedido?.telefono_receptor || primerPedido?.telefono_entrega || "").trim();
   const direccion = entrega.direccion || entrega.cliente_direccion || "—";
   const fechaEntrega = formatDate(entrega.fecha_entrega) || "—";
   const totalDescuento = Number(entrega.total_descuento ?? 0);
@@ -233,11 +238,24 @@ export default async function TicketEntregaPage({ params }: PageProps) {
             <p>
               <strong>Tel:</strong> {entrega.cliente_telefono || "—"}
             </p>
+
+            {tipoEntrega === "LOCAL" ? (
+              <>
+                <p><strong>Entrega:</strong> Recogida en el local</p>
+                <p><strong>Local:</strong> Calle 55 e/ 40 y 42 No 4008 Artemisa, Artemisa</p>
+              </>
+            ) : tipoEntrega === "DOMICILIO_OTRO" ? (
+              <>
+                <p><strong>Entrega a:</strong> {receptorNombre || "—"}</p>
+                <p><strong>Tel receptor:</strong> {receptorTelefono || "—"}</p>
+                <p><strong>Dir:</strong> {direccionEntrega || direccion}</p>
+              </>
+            ) : (
+              <p><strong>Dir:</strong> {direccionEntrega || direccion}</p>
+            )}
+
             <p>
-              <strong>Dir:</strong> {direccion}
-            </p>
-            <p>
-              <strong>Entrega:</strong> {fechaEntrega} ({entrega.cantidad_pedidos}{" "}
+              <strong>Fecha entrega:</strong> {fechaEntrega} ({entrega.cantidad_pedidos}{" "}
               ped.)
             </p>
 
