@@ -9,6 +9,10 @@ import { isTokenExpired, refreshAccessToken } from "@/lib/authTokens";
 
 const PUBLIC_PREFIXES = ["/fidelidad/", "/mi-tarjeta/", "/api/"];
 
+function isCatalogPublicPath(pathname: string): boolean {
+  return pathname === "/catalogo" || pathname.startsWith("/catalogo/") || pathname.startsWith("/mi-tarjeta/");
+}
+
 function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/login" ||
@@ -26,8 +30,40 @@ function loginRedirect(request: NextRequest): NextResponse {
   return NextResponse.redirect(loginUrl);
 }
 
+async function catalogoHabilitado(request: NextRequest): Promise<boolean> {
+  const base = (process.env.DJANGO_API_URL || process.env.NEXT_PUBLIC_DJANGO_URL || "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
+  try {
+    const res = await fetch(`${base}/configuracion/catalogo/`, {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; data?: { habilitado?: boolean } } | null;
+    if (!res.ok || !data || data.ok !== true) return false; // si backend responde mal, cerrar catálogo
+    return data.data?.habilitado !== false;
+  } catch {
+    // fallback a la ruta interna (mismo origen) antes de fail-open
+    try {
+      const url = new URL("/api/catalogo/estado", request.url);
+      const res = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; data?: { habilitado?: boolean } } | null;
+      if (res.ok && data?.ok) return data.data?.habilitado !== false;
+    } catch { /* noop */ }
+    return true; // fail-open solo si no hay forma de consultar
+  }
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  if (isCatalogPublicPath(pathname)) {
+    if (pathname === "/catalogo/cerrado") return NextResponse.next();
+    const habilitado = await catalogoHabilitado(request);
+    if (!habilitado) {
+      const url = new URL("/catalogo/cerrado", request.url);
+      return NextResponse.redirect(url);
+    }
+    return NextResponse.next();
+  }
 
   if (isPublicPath(pathname)) {
     return NextResponse.next();
