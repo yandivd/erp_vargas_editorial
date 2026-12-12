@@ -175,6 +175,16 @@ class CheckoutPublicoSerializer(serializers.Serializer):
     provincia = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
     municipio = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
     direccion = serializers.CharField(required=False, allow_blank=True, default='')
+    calle = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+    entre_calles = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+    edificio = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
+    apto_o_casa = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
+    es_edificio = serializers.BooleanField(required=False, default=False)
+    tipo_entrega = serializers.ChoiceField(choices=['DOMICILIO_PROPIO', 'DOMICILIO_OTRO', 'LOCAL'], required=False, default='DOMICILIO_PROPIO')
+    entrega_otra_persona = serializers.BooleanField(required=False, default=False)
+    nombre_receptor = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+    telefono_receptor = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
+    direccion_receptor = serializers.CharField(required=False, allow_blank=True, default='')
     notas = serializers.CharField(required=False, allow_blank=True, default='')
     mensaje_cliente = serializers.CharField(required=False, allow_blank=True, default='')
     items = CheckoutItemSerializer(many=True, allow_empty=False)
@@ -931,6 +941,15 @@ class PedidoDetailV1Serializer(PedidoListV1Serializer):
         fields = PedidoListV1Serializer.Meta.fields + (
             'direccion_entrega',
             'telefono_entrega',
+            'tipo_entrega',
+            'calle',
+            'entre_calles',
+            'edificio',
+            'apto_o_casa',
+            'es_edificio',
+            'nombre_receptor',
+            'telefono_receptor',
+            'direccion_entrega_completa',
             'notas',
             'descuento_aplicado',
             'bono_fidelidad_aplicado',
@@ -1101,6 +1120,17 @@ class EntregaPedidoV1Serializer(serializers.ModelSerializer):
             'anticipo_recibido',
             'saldo_pendiente',
             'estado_nombre',
+            'tipo_entrega',
+            'calle',
+            'entre_calles',
+            'edificio',
+            'apto_o_casa',
+            'es_edificio',
+            'nombre_receptor',
+            'telefono_receptor',
+            'telefono_entrega',
+            'direccion_entrega_completa',
+            'direccion_entrega',
             'servicios_externos',
         )
 

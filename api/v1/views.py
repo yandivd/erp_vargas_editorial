@@ -674,6 +674,16 @@ def checkout_publico(request):
             notas=data.get('notas', ''),
             items=data.get('items', []),
             mensaje_cliente=data.get('mensaje_cliente', ''),
+            calle=data.get('calle', ''),
+            entre_calles=data.get('entre_calles', ''),
+            edificio=data.get('edificio', ''),
+            apto_o_casa=data.get('apto_o_casa', ''),
+            es_edificio=data.get('es_edificio', False),
+            tipo_entrega=data.get('tipo_entrega', 'DOMICILIO_PROPIO'),
+            entrega_otra_persona=data.get('entrega_otra_persona', False),
+            nombre_receptor=data.get('nombre_receptor', ''),
+            telefono_receptor=data.get('telefono_receptor', ''),
+            direccion_receptor=data.get('direccion_receptor', ''),
         )
     except ValueError as error:
         return Response(
