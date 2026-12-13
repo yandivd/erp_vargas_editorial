@@ -1240,6 +1240,28 @@ class ServicioPedido:
         )
 
     @staticmethod
+    def monto_servicio_para_proveedor(proveedor, monto_cup=Decimal('0')):
+        """Devuelve el monto en CUP para un servicio de un proveedor.
+
+        Si el proveedor cobra en USD y tiene un costo base configurado, el
+        monto se recalcula multiplicando ese costo por la tasa de cambio
+        actual del sistema. En caso contrario se devuelve ``monto_cup``.
+        """
+        monto_cup = Decimal(str(monto_cup or 0))
+        if not proveedor or not proveedor.cobra_en_usd:
+            return monto_cup
+        costo_usd = Decimal(str(proveedor.costo_base_usd or 0))
+        if costo_usd <= 0:
+            return monto_cup
+        from finanzas.services import ServicioFinanzas
+
+        tasa = ServicioFinanzas.obtener_tasa_usd_cup()
+        return (costo_usd * tasa).quantize(
+            Decimal('0.01'),
+            rounding=ROUND_HALF_UP,
+        )
+
+    @staticmethod
     def _crear_servicio_externo(pedido, tipo, monto):
         """Crea el servicio. Con un solo proveedor asigna el lote; con varios lo deja pendiente."""
         if ServicioExterno.objects.filter(pedido=pedido, tipo=tipo).exists():
@@ -1249,6 +1271,10 @@ class ServicioPedido:
             return
         if len(proveedores) == 1:
             proveedor = proveedores[0]
+            monto = ServicioPedido.monto_servicio_para_proveedor(
+                proveedor,
+                monto,
+            )
             lote = ServicioPedido._obtener_o_crear_lote(proveedor, tipo)
         else:
             proveedor = None

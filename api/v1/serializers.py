@@ -1267,6 +1267,10 @@ class ClienteDetailV1Serializer(ClienteListV1Serializer):
 class ProveedorV1Serializer(serializers.ModelSerializer):
     tipo_label = serializers.CharField(source='get_tipo_display', read_only=True)
     deuda_total = serializers.SerializerMethodField()
+    costo_base_usd = serializers.FloatField(
+        required=False,
+        min_value=0,
+    )
 
     class Meta:
         model = Proveedor
@@ -1279,6 +1283,8 @@ class ProveedorV1Serializer(serializers.ModelSerializer):
             'direccion',
             'notas',
             'activo',
+            'cobra_en_usd',
+            'costo_base_usd',
             'deuda_total',
         )
 
@@ -1287,6 +1293,22 @@ class ProveedorV1Serializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError('El nombre es obligatorio.')
         return value
+
+    def validate(self, attrs):
+        cobra = attrs.get(
+            'cobra_en_usd',
+            getattr(self.instance, 'cobra_en_usd', False),
+        )
+        if cobra:
+            costo = attrs.get(
+                'costo_base_usd',
+                getattr(self.instance, 'costo_base_usd', 0),
+            )
+            if not costo or Decimal(str(costo)) <= 0:
+                raise serializers.ValidationError(
+                    'Indica un costo base en USD mayor que cero.'
+                )
+        return attrs
 
     def get_deuda_total(self, obj):
         if hasattr(obj, 'deuda_total_db'):

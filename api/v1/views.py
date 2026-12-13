@@ -3680,8 +3680,16 @@ def lote_asignar_proveedor(request, lote_id):
         lote.proveedor = proveedor
         lote.estado = 'ABIERTO'
         lote.save(update_fields=['proveedor', 'estado'])
+
+        cambios_servicios = {'proveedor': proveedor}
+        if proveedor.cobra_en_usd:
+            nuevo_monto = ServicioPedido.monto_servicio_para_proveedor(
+                proveedor
+            )
+            if nuevo_monto > 0:
+                cambios_servicios['monto'] = nuevo_monto
         lote.servicios.filter(proveedor__isnull=True).update(
-            proveedor=proveedor
+            **cambios_servicios
         )
 
     lote_actualizado = _lotes_queryset().get(pk=lote.pk)
