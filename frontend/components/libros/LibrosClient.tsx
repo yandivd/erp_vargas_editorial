@@ -1,11 +1,13 @@
 "use client";
-import { BookOpen, SearchX } from "lucide-react";
+import { BookOpen, Download, Loader2, SearchX } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import LibroModal from "@/components/libros/LibroModal";
 import BookImage from "@/components/libros/BookImage";
 import TableControls from "@/components/ui/TableControls";
 import { tableClass, tableRowClass, tableWrapClass, tdClass, thClass } from "@/components/dashboard/ui";
 import { money } from "@/lib/format";
+import { descargarPdfLibros } from "@/lib/pdfLibros";
 import { useTable } from "@/lib/useTable";
 import type { Libro } from "@/lib/libros";
 
@@ -17,6 +19,24 @@ export default function LibrosClient({ initialLibros }: { initialLibros: Libro[]
       catalogo: (l, v) => v === "visible" ? !l.oculto_catalogo : v === "oculto" ? !!l.oculto_catalogo : true,
     },
   });
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  async function handleDescargarPdf() {
+    if (generandoPdf || t.rows.length === 0) {
+      return;
+    }
+    setGenerandoPdf(true);
+    setPdfError(null);
+    try {
+      await descargarPdfLibros(t.rows);
+    } catch {
+      setPdfError("No se pudo generar el PDF. Inténtalo de nuevo.");
+    } finally {
+      setGenerandoPdf(false);
+    }
+  }
+
   return (
     <div>
       <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -26,9 +46,25 @@ export default function LibrosClient({ initialLibros }: { initialLibros: Libro[]
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <div className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-muted"><span className="font-bold text-ink">{t.total}</span> libro{t.total === 1 ? "" : "s"}</div>
+          <button
+            type="button"
+            onClick={() => void handleDescargarPdf()}
+            disabled={generandoPdf || t.rows.length === 0}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-semibold text-ink transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {generandoPdf ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Download className="h-4 w-4" aria-hidden="true" />
+            )}
+            {generandoPdf ? "Generando..." : "Descargar PDF"}
+          </button>
           <LibroModal />
         </div>
       </div>
+      {pdfError ? (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{pdfError}</div>
+      ) : null}
       <section className="rounded-xl border border-line bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.02)] md:p-6">
         <TableControls search={t.search} onSearch={t.setSearch} filters={t.filters} onFilter={t.setFilter}
           filterDefs={[

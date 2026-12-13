@@ -1325,6 +1325,7 @@ class ServicioExternoResumenV1Serializer(serializers.ModelSerializer):
 class LoteServicioV1Serializer(serializers.ModelSerializer):
     tipo_label = serializers.CharField(source='get_tipo_display', read_only=True)
     estado_label = serializers.CharField(source='get_estado_display', read_only=True)
+    proveedor_nombre = serializers.SerializerMethodField()
     servicios = ServicioExternoResumenV1Serializer(many=True, read_only=True)
     cantidad_servicios = serializers.SerializerMethodField()
     total = serializers.SerializerMethodField()
@@ -1335,6 +1336,8 @@ class LoteServicioV1Serializer(serializers.ModelSerializer):
         fields = (
             'id',
             'numero',
+            'proveedor_id',
+            'proveedor_nombre',
             'tipo',
             'tipo_label',
             'estado',
@@ -1348,6 +1351,9 @@ class LoteServicioV1Serializer(serializers.ModelSerializer):
             'total_pendiente',
             'servicios',
         )
+
+    def get_proveedor_nombre(self, obj):
+        return obj.proveedor.nombre if obj.proveedor_id else ''
 
     def get_cantidad_servicios(self, obj):
         return len(obj.servicios.all())

@@ -73,6 +73,7 @@ from pedidos.models import (
     ServicioExterno,
 )
 from pedidos.services import (
+    PROVEEDOR_POR_SERVICIO,
     CosteadorPedido,
     ServicioPedido,
     costo_mensajeria_para_cliente,
@@ -2455,6 +2456,7 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
             if pedido_id not in encontrados
         ]
         actualizados = 0
+        inicio = timezone.now()
 
         for pedido in pedidos:
             if pedido.estado_id == nuevo_estado.id:
@@ -2471,6 +2473,37 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
             except Exception as error:
                 errores.append(f'Pedido {pedido.id}: {error}')
 
+        lotes_pendientes = []
+        lote_ids = list(
+            ServicioExterno.objects.filter(
+                pedido_id__in=[pedido.id for pedido in pedidos],
+                proveedor__isnull=True,
+                lote__isnull=False,
+                lote__estado='PENDIENTE_ASIGNACION',
+                fecha_solicitud__gte=inicio,
+            ).values_list('lote_id', flat=True).distinct()
+        )
+        for lote in LoteServicio.objects.filter(id__in=lote_ids).order_by('id'):
+            tipo_proveedor = PROVEEDOR_POR_SERVICIO.get(lote.tipo)
+            proveedores = Proveedor.objects.filter(
+                tipo=tipo_proveedor, activo=True
+            ).order_by('nombre') if tipo_proveedor else Proveedor.objects.none()
+            lotes_pendientes.append({
+                'lote_id': lote.id,
+                'numero': lote.numero,
+                'tipo': lote.tipo,
+                'tipo_label': lote.get_tipo_display(),
+                'proveedores': [
+                    {
+                        'id': proveedor.id,
+                        'nombre': proveedor.nombre,
+                        'tipo': proveedor.tipo,
+                        'tipo_label': proveedor.get_tipo_display(),
+                    }
+                    for proveedor in proveedores
+                ],
+            })
+
         return Response({
             'ok': True,
             'data': {
@@ -2480,6 +2513,7 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                     'nombre': nuevo_estado.nombre,
                 },
                 'errores': errores,
+                'lotes_pendientes': lotes_pendientes,
             },
         })
 
@@ -3541,8 +3575,72 @@ def proveedor_lote_orden(request, lote_id):
         'ok': True,
         'data': {
             'lote': LoteServicioV1Serializer(lote).data,
-            'proveedor': ProveedorV1Serializer(lote.proveedor).data,
+            'proveedor': (
+                ProveedorV1Serializer(lote.proveedor).data
+                if lote.proveedor_id
+                else None
+            ),
             'pedidos': _pedidos_asociados_lote(lote),
+        },
+    })
+
+
+@api_view(['POST'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def lote_asignar_proveedor(request, lote_id):
+    """Asigna un proveedor a un lote que quedó pendiente de asignación."""
+    proveedor_id = request.data.get('proveedor_id')
+    if not proveedor_id:
+        return Response(
+            {'ok': False, 'error': 'Selecciona un proveedor.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    with transaction.atomic():
+        lote = get_object_or_404(
+            LoteServicio.objects.select_for_update(),
+            pk=lote_id,
+        )
+        if lote.estado != 'PENDIENTE_ASIGNACION':
+            return Response(
+                {
+                    'ok': False,
+                    'error': 'El lote ya tiene un proveedor asignado.',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        proveedor = get_object_or_404(
+            Proveedor,
+            pk=proveedor_id,
+            activo=True,
+        )
+        tipo_esperado = PROVEEDOR_POR_SERVICIO.get(lote.tipo)
+        if tipo_esperado and proveedor.tipo != tipo_esperado:
+            return Response(
+                {
+                    'ok': False,
+                    'error': (
+                        'El proveedor seleccionado no corresponde al tipo '
+                        'de servicio del lote.'
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        lote.proveedor = proveedor
+        lote.estado = 'ABIERTO'
+        lote.save(update_fields=['proveedor', 'estado'])
+        lote.servicios.filter(proveedor__isnull=True).update(
+            proveedor=proveedor
+        )
+
+    lote_actualizado = _lotes_queryset().get(pk=lote.pk)
+    return Response({
+        'ok': True,
+        'data': {
+            'lote': LoteServicioV1Serializer(lote_actualizado).data,
         },
     })
 

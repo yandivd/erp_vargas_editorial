@@ -31,6 +31,7 @@ import {
   estadoStyle,
   type CambioEstadoMasivoResultado,
   type EstadoPedido,
+  type LotePendienteAsignacion,
   type PedidoListItem,
 } from "@/lib/pedidos";
 
@@ -59,6 +60,10 @@ export default function PedidosTable({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
+  const [pendingLotes, setPendingLotes] = useState<LotePendienteAsignacion[]>([]);
+  const [asignaciones, setAsignaciones] = useState<Record<number, string>>({});
+  const [asignando, setAsignando] = useState(false);
+  const [asignError, setAsignError] = useState<string | null>(null);
   const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
   const [eliminandoId, setEliminandoId] = useState<number | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -186,6 +191,16 @@ export default function PedidosTable({
               text: `${resultado.actualizados} pedido(s) cambiados a "${resultado.estado.nombre}".`,
             },
       );
+
+      const pendientes = resultado.lotes_pendientes ?? [];
+      if (pendientes.length > 0) {
+        setPendingLotes(pendientes);
+        setAsignaciones(
+          Object.fromEntries(pendientes.map((lote) => [lote.lote_id, ""])),
+        );
+        setAsignError(null);
+      }
+
       router.refresh();
     } catch (requestError) {
       setError(
@@ -195,6 +210,60 @@ export default function PedidosTable({
       );
     } finally {
       setLoading(false);
+    }
+  }
+
+  function cerrarAsignacion() {
+    if (asignando) {
+      return;
+    }
+    setPendingLotes([]);
+    setAsignaciones({});
+    setAsignError(null);
+  }
+
+  async function handleAsignarProveedores() {
+    if (asignando) {
+      return;
+    }
+    if (pendingLotes.length === 0) {
+      return;
+    }
+    const faltantes = pendingLotes.filter(
+      (lote) => !asignaciones[lote.lote_id],
+    );
+    if (faltantes.length > 0) {
+      setAsignError("Selecciona un proveedor para cada lote pendiente.");
+      return;
+    }
+
+    setAsignando(true);
+    setAsignError(null);
+    try {
+      for (const lote of pendingLotes) {
+        await apiFetch(`proveedores/lotes/${lote.lote_id}/asignar-proveedor`, {
+          method: "POST",
+          body: JSON.stringify({
+            proveedor_id: Number(asignaciones[lote.lote_id]),
+          }),
+        });
+      }
+      const cantidad = pendingLotes.length;
+      setPendingLotes([]);
+      setAsignaciones({});
+      setMessage({
+        type: "success",
+        text: `Proveedor asignado a ${cantidad} lote${cantidad === 1 ? "" : "s"}.`,
+      });
+      router.refresh();
+    } catch (requestError) {
+      setAsignError(
+        requestError instanceof Error
+          ? requestError.message
+          : "No se pudo asignar el proveedor.",
+      );
+    } finally {
+      setAsignando(false);
     }
   }
 
@@ -594,6 +663,118 @@ export default function PedidosTable({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingLotes.length > 0 ? (
+        <div
+          className="fixed inset-0 z-50 flex justify-center overflow-y-auto bg-slate-900/50 p-4 backdrop-blur-sm"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              cerrarAsignacion();
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="asignar-proveedor-modal-title"
+            className="my-auto w-full max-w-lg rounded-2xl border border-line bg-white p-5 shadow-2xl"
+          >
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="asignar-proveedor-modal-title"
+                  className="text-lg font-extrabold text-ink"
+                >
+                  Asignar proveedor
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  El estado se aplicó, pero hay varios proveedores disponibles.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={cerrarAsignacion}
+                disabled={asignando}
+                className="rounded-lg p-1.5 text-muted transition hover:bg-slate-100 hover:text-ink disabled:cursor-not-allowed"
+                aria-label="Cerrar"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            {asignError ? (
+              <div
+                role="alert"
+                className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{asignError}</span>
+              </div>
+            ) : null}
+
+            <div className="space-y-4">
+              {pendingLotes.map((lote) => (
+                <div
+                  key={lote.lote_id}
+                  className="rounded-lg border border-amber-200 bg-amber-50 p-4"
+                >
+                  <p className="text-sm font-semibold text-amber-900">
+                    Hay varios proveedores de {lote.tipo_label}. ¿A cuál quieres
+                    asignar el lote {lote.numero}?
+                  </p>
+                  <select
+                    value={asignaciones[lote.lote_id] ?? ""}
+                    onChange={(event) =>
+                      setAsignaciones((actual) => ({
+                        ...actual,
+                        [lote.lote_id]: event.target.value,
+                      }))
+                    }
+                    disabled={asignando}
+                    className="mt-3 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
+                  >
+                    <option value="">Selecciona un proveedor...</option>
+                    {lote.proveedores.map((proveedor) => (
+                      <option key={proveedor.id} value={String(proveedor.id)}>
+                        {proveedor.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={cerrarAsignacion}
+                disabled={asignando}
+                className="rounded-lg border border-line px-4 py-2 text-sm font-semibold text-muted transition hover:bg-slate-50 disabled:cursor-not-allowed"
+              >
+                Asignar luego
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleAsignarProveedores()}
+                disabled={asignando}
+                className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {asignando ? (
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                {asignando ? "Asignando..." : "Asignar proveedor"}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

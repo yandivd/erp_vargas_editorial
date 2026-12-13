@@ -59,6 +59,13 @@ SERVICIO_POR_ESTADO_PARALELO = {
     'Pendiente a Encuadernado': 'ENCUADERNADO',
 }
 
+# Tipo de Proveedor que corresponde a cada tipo de servicio externo.
+PROVEEDOR_POR_SERVICIO = {
+    'PORTADA': 'IMPRENTA_PORTADA',
+    'ENCUADERNADO': 'ENCUADERNADOR',
+    'CANTOS_PINTADOS': 'CANTOS_PINTADOS',
+}
+
 ESTADOS_PARALELOS_POR_SERVICIO = {
     'PORTADA': ('Pendiente a Portada', 'Pendiente a Carátula'),
     'CANTOS_PINTADOS': ('Pendiente a Cantos Pintados',),
@@ -1136,22 +1143,70 @@ class ServicioPedido:
     def _obtener_o_crear_lote(proveedor, tipo):
         """Devuelve el lote ABIERTO del proveedor+tipo creado en las últimas 2 horas, o crea uno nuevo."""
         hace_dos_horas = timezone.now() - timedelta(hours=2)
-        
-        # Buscamos un lote abierto que se haya creado recientemente
+
         lote = LoteServicio.objects.filter(
             proveedor=proveedor,
             tipo=tipo,
             estado='ABIERTO',
-            fecha_apertura__gte=hace_dos_horas  # <-- La clave está aquí
+            fecha_apertura__gte=hace_dos_horas
         ).order_by('-fecha_apertura').first()
-        
+
         if not lote:
-            # Si no hay ninguno reciente, creamos uno nuevo
             lote = LoteServicio.objects.create(
                 proveedor=proveedor,
                 tipo=tipo
             )
         return lote
+
+    @staticmethod
+    def _obtener_o_crear_lote_pendiente(tipo):
+        """Lote sin proveedor para servicios con varios proveedores disponibles."""
+        hace_dos_horas = timezone.now() - timedelta(hours=2)
+        lote = LoteServicio.objects.filter(
+            proveedor__isnull=True,
+            tipo=tipo,
+            estado='PENDIENTE_ASIGNACION',
+            fecha_apertura__gte=hace_dos_horas,
+        ).order_by('-fecha_apertura').first()
+        if not lote:
+            lote = LoteServicio.objects.create(
+                proveedor=None,
+                tipo=tipo,
+                estado='PENDIENTE_ASIGNACION',
+            )
+        return lote
+
+    @staticmethod
+    def _proveedores_activos_para_servicio(tipo_servicio):
+        tipo_proveedor = PROVEEDOR_POR_SERVICIO.get(tipo_servicio)
+        if not tipo_proveedor:
+            return []
+        return list(
+            Proveedor.objects.filter(tipo=tipo_proveedor, activo=True).order_by('nombre')
+        )
+
+    @staticmethod
+    def _crear_servicio_externo(pedido, tipo, monto):
+        """Crea el servicio. Con un solo proveedor asigna el lote; con varios lo deja pendiente."""
+        if ServicioExterno.objects.filter(pedido=pedido, tipo=tipo).exists():
+            return
+        proveedores = ServicioPedido._proveedores_activos_para_servicio(tipo)
+        if not proveedores:
+            return
+        if len(proveedores) == 1:
+            proveedor = proveedores[0]
+            lote = ServicioPedido._obtener_o_crear_lote(proveedor, tipo)
+        else:
+            proveedor = None
+            lote = ServicioPedido._obtener_o_crear_lote_pendiente(tipo)
+        ServicioExterno.objects.create(
+            pedido=pedido,
+            proveedor=proveedor,
+            tipo=tipo,
+            monto=monto,
+            estado='SOLICITADO',
+            lote=lote,
+        )
 
     @staticmethod
     def consumir_materiales(pedido, momento='ENTREGA'):
@@ -1160,58 +1215,22 @@ class ServicioPedido:
 
     @staticmethod
     def crear_servicio_portada(pedido):
-        proveedor = Proveedor.objects.filter(tipo='IMPRENTA_PORTADA', activo=True).first()
-        if not proveedor:
-            return
         monto = Parametro.get('precio_portada', Decimal('1120.40'))
-        if not ServicioExterno.objects.filter(pedido=pedido, tipo='PORTADA').exists():
-            lote = ServicioPedido._obtener_o_crear_lote(proveedor, 'PORTADA')
-            ServicioExterno.objects.create(
-                pedido=pedido,
-                proveedor=proveedor,
-                tipo='PORTADA',
-                monto=monto,
-                estado='SOLICITADO',
-                lote=lote
-            )
+        ServicioPedido._crear_servicio_externo(pedido, 'PORTADA', monto)
 
     @staticmethod
     def crear_servicio_encuadernado(pedido):
-        proveedor = Proveedor.objects.filter(tipo='ENCUADERNADOR', activo=True).first()
-        if not proveedor:
-            return
         paginas_grueso = int(Parametro.get('paginas_para_grueso', 300) or 300)
         if pedido.paginas > paginas_grueso:
             monto = Parametro.get('precio_encuadernacion_grueso', 500)
         else:
             monto = Parametro.get('precio_encuadernacion', 500)
-        if not ServicioExterno.objects.filter(pedido=pedido, tipo='ENCUADERNADO').exists():
-            lote = ServicioPedido._obtener_o_crear_lote(proveedor, 'ENCUADERNADO')
-            ServicioExterno.objects.create(
-                pedido=pedido,
-                proveedor=proveedor,
-                tipo='ENCUADERNADO',
-                monto=monto,
-                estado='SOLICITADO',
-                lote=lote
-            )
+        ServicioPedido._crear_servicio_externo(pedido, 'ENCUADERNADO', monto)
 
     @staticmethod
     def crear_servicio_cantos_pintados(pedido):
-        proveedor = Proveedor.objects.filter(tipo='CANTOS_PINTADOS', activo=True).first()
-        if not proveedor:
-            return
         monto = Parametro.get('precio_cantos_pintados', 2500)
-        if not ServicioExterno.objects.filter(pedido=pedido, tipo='CANTOS_PINTADOS').exists():
-            lote = ServicioPedido._obtener_o_crear_lote(proveedor, 'CANTOS_PINTADOS')
-            ServicioExterno.objects.create(
-                pedido=pedido,
-                proveedor=proveedor,
-                tipo='CANTOS_PINTADOS',
-                monto=monto,
-                estado='SOLICITADO',
-                lote=lote
-            )
+        ServicioPedido._crear_servicio_externo(pedido, 'CANTOS_PINTADOS', monto)
 
     @staticmethod
     def cobrar_saldo(pedido):
