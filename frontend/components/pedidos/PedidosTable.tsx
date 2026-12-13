@@ -2,6 +2,7 @@
 
 import {
   AlertCircle,
+  CheckCheck,
   CheckCircle2,
   Eye,
   Loader2,
@@ -28,10 +29,12 @@ import { SortableHeader } from "@/components/ui/SortableHeader";
 import { apiFetch } from "@/lib/api";
 import { formatDate, money } from "@/lib/format";
 import {
+  construirMensajeConfirmacion,
   estadoStyle,
   type CambioEstadoMasivoResultado,
   type EstadoPedido,
   type LotePendienteAsignacion,
+  type PedidoConfirmadoMensaje,
   type PedidoListItem,
 } from "@/lib/pedidos";
 
@@ -65,6 +68,7 @@ export default function PedidosTable({
   const [asignando, setAsignando] = useState(false);
   const [asignError, setAsignError] = useState<string | null>(null);
   const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
+  const [confirmandoMasivo, setConfirmandoMasivo] = useState(false);
   const [eliminandoId, setEliminandoId] = useState<number | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
 
@@ -318,6 +322,61 @@ export default function PedidosTable({
     }
   }
 
+  async function confirmarSeleccionados() {
+    if (confirmandoMasivo || selectedCount === 0) {
+      return;
+    }
+    const ok = window.confirm(
+      `¿Confirmar pago/anticipo de ${selectedCount} pedido${selectedCount === 1 ? "" : "s"}? Pasarán a "Pendiente a impresión".`,
+    );
+    if (!ok) return;
+    setConfirmandoMasivo(true);
+    setMessage(null);
+    try {
+      const respuesta = await apiFetch<{
+        total: number;
+        confirmados: PedidoConfirmadoMensaje[];
+      }>("pedidos/confirmar-masivo", {
+        method: "POST",
+        body: JSON.stringify({
+          pedido_ids: Array.from(selectedIds),
+          metodo: "EFECTIVO",
+        }),
+      });
+      const confirmados = respuesta?.confirmados ?? [];
+      const total = respuesta?.total ?? confirmados.length;
+      const texto = construirMensajeConfirmacion(confirmados);
+      clearSelection();
+      try {
+        await navigator.clipboard.writeText(texto);
+        setMessage({
+          type: "success",
+          text: `${total} pedido${total === 1 ? "" : "s"} confirmado${total === 1 ? "" : "s"}. Mensaje copiado al portapapeles.`,
+        });
+      } catch {
+        window.prompt(
+          "Pedidos confirmados. Copia este mensaje para los clientes:",
+          texto,
+        );
+        setMessage({
+          type: "success",
+          text: `${total} pedido${total === 1 ? "" : "s"} confirmado${total === 1 ? "" : "s"}.`,
+        });
+      }
+      router.refresh();
+    } catch (requestError) {
+      setMessage({
+        type: "warning",
+        text:
+          requestError instanceof Error
+            ? requestError.message
+            : "No se pudieron confirmar los pedidos.",
+      });
+    } finally {
+      setConfirmandoMasivo(false);
+    }
+  }
+
   async function eliminarPedido(pedido: PedidoListItem) {
     if (eliminandoId) return;
     const ref = pedido.referencia_externa ?? pedido.id;
@@ -338,6 +397,28 @@ export default function PedidosTable({
 
   return (
     <div>
+      {porConfirmar ? (
+        <div className="mb-4 flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-sm text-emerald-900">
+            Selecciona pedidos para confirmar su pago y enviarlos a producción.
+          </div>
+          <button
+            type="button"
+            onClick={confirmarSeleccionados}
+            disabled={selectedCount === 0 || confirmandoMasivo}
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {confirmandoMasivo ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <CheckCheck className="h-4 w-4" aria-hidden="true" />
+            )}
+            Confirmar Seleccionados
+            {selectedCount > 0 ? ` (${selectedCount})` : ""}
+          </button>
+        </div>
+      ) : null}
+
       {selectedCount > 0 ? (
         <div className="mb-4 flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-sm font-semibold text-amber-900">

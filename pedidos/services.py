@@ -961,6 +961,60 @@ class ServicioPedido:
             return pedido, resultado_pago
 
     @staticmethod
+    def confirmar_pedidos_masivo(pedido_ids, *, metodo='EFECTIVO', usuario=''):
+        """Confirma en una sola transacción todos los pedidos indicados.
+
+        Registra el anticipo requerido de cada pedido en caja, los mueve a
+        "Pendiente a impresión" y convierte sus leads. Si un pedido no existe
+        o no está en estado "Por Confirmar" no se realiza ningún cambio.
+        """
+        ids = list(dict.fromkeys(int(pid) for pid in pedido_ids))
+        if not ids:
+            raise ValueError('Selecciona al menos un pedido para confirmar.')
+
+        with transaction.atomic():
+            pedidos = list(
+                Pedido.objects.select_for_update()
+                .select_related('cliente', 'libro', 'estado')
+                .filter(pk__in=ids)
+                .order_by('pk')
+            )
+            encontrados = {pedido.pk for pedido in pedidos}
+            faltantes = [pid for pid in ids if pid not in encontrados]
+            if faltantes:
+                raise ValueError(
+                    'Pedido(s) no encontrado(s): '
+                    + ', '.join(str(pid) for pid in faltantes)
+                )
+
+            invalidos = [
+                pedido.pk
+                for pedido in pedidos
+                if not pedido.estado or pedido.estado.nombre != 'Por Confirmar'
+            ]
+            if invalidos:
+                raise ValueError(
+                    'Solo se pueden confirmar pedidos en estado '
+                    '"Por Confirmar". Inválidos: '
+                    + ', '.join(str(pid) for pid in invalidos)
+                )
+
+            confirmados = []
+            for pedido in pedidos:
+                monto_cup = Decimal(str(pedido.anticipo_requerido or 0))
+                pedido_confirmado, resultado_pago = (
+                    ServicioPedido.confirmar_pago_pedido(
+                        pedido,
+                        metodo=metodo,
+                        monto_cup=monto_cup,
+                        usuario=usuario,
+                    )
+                )
+                confirmados.append((pedido_confirmado, resultado_pago))
+
+        return confirmados
+
+    @staticmethod
     def limpiar_pedidos_por_confirmar(horas=24):
         limite = timezone.now() - timedelta(hours=int(horas))
         qs = Pedido.objects.filter(estado__nombre='Por Confirmar', fecha_pedido__lt=limite)

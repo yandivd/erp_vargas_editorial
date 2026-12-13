@@ -134,6 +134,129 @@ export type CambioEstadoMasivoResultado = {
   lotes_pendientes?: LotePendienteAsignacion[];
 };
 
+export type PedidoConfirmadoMensaje = {
+  pedido_id: number;
+  referencia_externa: number | null;
+  cliente_id: number | null;
+  cliente_nombre: string;
+  cliente_telefono: string;
+  tipo_entrega: string;
+  direccion_entrega: string;
+  nombre_receptor: string;
+  telefono_receptor: string;
+  libro_titulo: string;
+  cantidad: number;
+};
+
+type GrupoConfirmacion = {
+  nombre: string;
+  telefono: string;
+  tipoEntrega: string;
+  direccion: string;
+  receptorNombre: string;
+  receptorTelefono: string;
+  libros: Map<string, number>;
+};
+
+export function construirMensajeConfirmacion(
+  pedidos: PedidoConfirmadoMensaje[],
+): string {
+  if (pedidos.length === 0) return "";
+
+  const grupos = new Map<string, GrupoConfirmacion>();
+  const orden: string[] = [];
+
+  for (const pedido of pedidos) {
+    const clave =
+      pedido.cliente_id != null
+        ? `id:${pedido.cliente_id}`
+        : `nombre:${pedido.cliente_nombre}|${pedido.cliente_telefono}`;
+
+    let grupo = grupos.get(clave);
+    if (!grupo) {
+      grupo = {
+        nombre: pedido.cliente_nombre || "Cliente",
+        telefono: pedido.cliente_telefono || "",
+        tipoEntrega: pedido.tipo_entrega,
+        direccion: pedido.direccion_entrega || "",
+        receptorNombre: pedido.nombre_receptor || "",
+        receptorTelefono: pedido.telefono_receptor || "",
+        libros: new Map<string, number>(),
+      };
+      grupos.set(clave, grupo);
+      orden.push(clave);
+    }
+
+    if (!grupo.telefono && pedido.cliente_telefono) {
+      grupo.telefono = pedido.cliente_telefono;
+    }
+    if (!grupo.direccion && pedido.direccion_entrega) {
+      grupo.direccion = pedido.direccion_entrega;
+    }
+    if (!grupo.receptorNombre && pedido.nombre_receptor) {
+      grupo.receptorNombre = pedido.nombre_receptor;
+    }
+    if (!grupo.receptorTelefono && pedido.telefono_receptor) {
+      grupo.receptorTelefono = pedido.telefono_receptor;
+    }
+    if (pedido.tipo_entrega === "DOMICILIO_OTRO") {
+      grupo.tipoEntrega = "DOMICILIO_OTRO";
+    }
+
+    const titulo = pedido.libro_titulo || "Libro";
+    grupo.libros.set(
+      titulo,
+      (grupo.libros.get(titulo) || 0) + (pedido.cantidad || 0),
+    );
+  }
+
+  const bloques = orden.map((clave) => {
+    const grupo = grupos.get(clave)!;
+    const lineas: string[] = [];
+
+    const contacto = grupo.telefono
+      ? `${grupo.nombre} - Tel: ${grupo.telefono}`
+      : grupo.nombre;
+    lineas.push(`👤 Cliente: ${contacto}`);
+    lineas.push("");
+
+    const direccion =
+      grupo.tipoEntrega === "LOCAL"
+        ? "Recoger en el local"
+        : grupo.direccion || "—";
+    lineas.push(`📍 Entrega: ${direccion}`);
+    lineas.push("");
+
+    if (
+      grupo.tipoEntrega === "DOMICILIO_OTRO" ||
+      grupo.receptorNombre ||
+      grupo.receptorTelefono
+    ) {
+      const receptor = [
+        grupo.receptorNombre,
+        grupo.receptorTelefono && `Tel: ${grupo.receptorTelefono}`,
+      ]
+        .filter(Boolean)
+        .join(" - ");
+      lineas.push(`📦 Receptor: ${receptor || "—"}`);
+      lineas.push("");
+    }
+
+    lineas.push("📚 Libros:");
+    for (const [titulo, cantidad] of grupo.libros) {
+      lineas.push(`- ${titulo} (${cantidad})`);
+    }
+
+    return lineas.join("\n");
+  });
+
+  return [
+    "✅ Pedidos confirmados exitosamente:",
+    "",
+    bloques.join("\n\n"),
+  ].join("\n");
+}
+
 export type MetodoPago = {
   value: string;
   label: string;

@@ -319,6 +319,21 @@ class RegistrarAnticipoSerializer(serializers.Serializer):
         return attrs
 
 
+class ConfirmarPedidosMasivoSerializer(serializers.Serializer):
+    pedido_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+    )
+    metodo = serializers.ChoiceField(
+        choices=MovimientoCaja.METODO_CHOICES,
+        default='EFECTIVO',
+        required=False,
+    )
+
+    def validate_pedido_ids(self, value):
+        return list(dict.fromkeys(value))
+
+
 ESTADOS_CLIENTE_EXCLUIDOS = ('Cancelado',)
 
 
