@@ -14,6 +14,8 @@ export type Proveedor = {
   direccion: string;
   notas: string;
   activo: boolean;
+  cobra_en_usd: boolean;
+  costo_base_usd: number;
   deuda_total: number;
 };
 

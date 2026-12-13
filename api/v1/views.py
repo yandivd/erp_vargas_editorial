@@ -118,6 +118,7 @@ from .serializers import (
     ProcesarLomosSerializer,
     CheckoutPublicoSerializer,
     ConfirmarPagoPedidoSerializer,
+    ConfirmarPedidosMasivoSerializer,
     ProveedorV1Serializer,
     RegistrarAnticipoSerializer,
     RegistrarArqueoSerializer,
@@ -239,6 +240,22 @@ def _primer_error_serializer(errors):
             return str(value[0])
         return str(value)
     return 'Datos inválidos.'
+
+
+def _datos_mensaje_confirmacion(pedido):
+    return {
+        'pedido_id': pedido.id,
+        'referencia_externa': pedido.referencia_externa,
+        'cliente_id': pedido.cliente_id,
+        'cliente_nombre': pedido.cliente.nombre if pedido.cliente_id else '',
+        'cliente_telefono': pedido.cliente.telefono if pedido.cliente_id else '',
+        'tipo_entrega': pedido.tipo_entrega,
+        'direccion_entrega': pedido.direccion_completa,
+        'nombre_receptor': pedido.nombre_receptor,
+        'telefono_receptor': pedido.telefono_receptor,
+        'libro_titulo': pedido.libro.titulo if pedido.libro_id else 'Stock',
+        'cantidad': pedido.cantidad,
+    }
 
 
 def _siguiente_referencia():
@@ -2623,6 +2640,37 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
             payload['total_cup'] = float(resultado_pago.get('total_cup') or 0)
         return Response({'ok': True, 'data': payload})
 
+    @action(detail=False, methods=['post'], url_path='confirmar-masivo')
+    def confirmar_masivo(self, request):
+        serializer = ConfirmarPedidosMasivoSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(
+                {'ok': False, 'error': _primer_error_serializer(serializer.errors)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        datos = serializer.validated_data
+        try:
+            confirmados = ServicioPedido.confirmar_pedidos_masivo(
+                datos['pedido_ids'],
+                metodo=datos.get('metodo') or 'EFECTIVO',
+                usuario=request.user.username,
+            )
+        except ValueError as error:
+            return Response(
+                {'ok': False, 'error': str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response({
+            'ok': True,
+            'data': {
+                'total': len(confirmados),
+                'confirmados': [
+                    _datos_mensaje_confirmacion(pedido)
+                    for pedido, _resultado_pago in confirmados
+                ],
+            },
+        })
+
     def destroy(self, request, *args, **kwargs):
         pedido = self.get_object()
         estado = pedido.estado.nombre if pedido.estado_id else ''
@@ -3632,8 +3680,16 @@ def lote_asignar_proveedor(request, lote_id):
         lote.proveedor = proveedor
         lote.estado = 'ABIERTO'
         lote.save(update_fields=['proveedor', 'estado'])
+
+        cambios_servicios = {'proveedor': proveedor}
+        if proveedor.cobra_en_usd:
+            nuevo_monto = ServicioPedido.monto_servicio_para_proveedor(
+                proveedor
+            )
+            if nuevo_monto > 0:
+                cambios_servicios['monto'] = nuevo_monto
         lote.servicios.filter(proveedor__isnull=True).update(
-            proveedor=proveedor
+            **cambios_servicios
         )
 
     lote_actualizado = _lotes_queryset().get(pk=lote.pk)

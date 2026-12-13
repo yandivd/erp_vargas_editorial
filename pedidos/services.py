@@ -961,6 +961,60 @@ class ServicioPedido:
             return pedido, resultado_pago
 
     @staticmethod
+    def confirmar_pedidos_masivo(pedido_ids, *, metodo='EFECTIVO', usuario=''):
+        """Confirma en una sola transacción todos los pedidos indicados.
+
+        Registra el anticipo requerido de cada pedido en caja, los mueve a
+        "Pendiente a impresión" y convierte sus leads. Si un pedido no existe
+        o no está en estado "Por Confirmar" no se realiza ningún cambio.
+        """
+        ids = list(dict.fromkeys(int(pid) for pid in pedido_ids))
+        if not ids:
+            raise ValueError('Selecciona al menos un pedido para confirmar.')
+
+        with transaction.atomic():
+            pedidos = list(
+                Pedido.objects.select_for_update()
+                .select_related('cliente', 'libro', 'estado')
+                .filter(pk__in=ids)
+                .order_by('pk')
+            )
+            encontrados = {pedido.pk for pedido in pedidos}
+            faltantes = [pid for pid in ids if pid not in encontrados]
+            if faltantes:
+                raise ValueError(
+                    'Pedido(s) no encontrado(s): '
+                    + ', '.join(str(pid) for pid in faltantes)
+                )
+
+            invalidos = [
+                pedido.pk
+                for pedido in pedidos
+                if not pedido.estado or pedido.estado.nombre != 'Por Confirmar'
+            ]
+            if invalidos:
+                raise ValueError(
+                    'Solo se pueden confirmar pedidos en estado '
+                    '"Por Confirmar". Inválidos: '
+                    + ', '.join(str(pid) for pid in invalidos)
+                )
+
+            confirmados = []
+            for pedido in pedidos:
+                monto_cup = Decimal(str(pedido.anticipo_requerido or 0))
+                pedido_confirmado, resultado_pago = (
+                    ServicioPedido.confirmar_pago_pedido(
+                        pedido,
+                        metodo=metodo,
+                        monto_cup=monto_cup,
+                        usuario=usuario,
+                    )
+                )
+                confirmados.append((pedido_confirmado, resultado_pago))
+
+        return confirmados
+
+    @staticmethod
     def limpiar_pedidos_por_confirmar(horas=24):
         limite = timezone.now() - timedelta(hours=int(horas))
         qs = Pedido.objects.filter(estado__nombre='Por Confirmar', fecha_pedido__lt=limite)
@@ -1186,6 +1240,28 @@ class ServicioPedido:
         )
 
     @staticmethod
+    def monto_servicio_para_proveedor(proveedor, monto_cup=Decimal('0')):
+        """Devuelve el monto en CUP para un servicio de un proveedor.
+
+        Si el proveedor cobra en USD y tiene un costo base configurado, el
+        monto se recalcula multiplicando ese costo por la tasa de cambio
+        actual del sistema. En caso contrario se devuelve ``monto_cup``.
+        """
+        monto_cup = Decimal(str(monto_cup or 0))
+        if not proveedor or not proveedor.cobra_en_usd:
+            return monto_cup
+        costo_usd = Decimal(str(proveedor.costo_base_usd or 0))
+        if costo_usd <= 0:
+            return monto_cup
+        from finanzas.services import ServicioFinanzas
+
+        tasa = ServicioFinanzas.obtener_tasa_usd_cup()
+        return (costo_usd * tasa).quantize(
+            Decimal('0.01'),
+            rounding=ROUND_HALF_UP,
+        )
+
+    @staticmethod
     def _crear_servicio_externo(pedido, tipo, monto):
         """Crea el servicio. Con un solo proveedor asigna el lote; con varios lo deja pendiente."""
         if ServicioExterno.objects.filter(pedido=pedido, tipo=tipo).exists():
@@ -1195,6 +1271,10 @@ class ServicioPedido:
             return
         if len(proveedores) == 1:
             proveedor = proveedores[0]
+            monto = ServicioPedido.monto_servicio_para_proveedor(
+                proveedor,
+                monto,
+            )
             lote = ServicioPedido._obtener_o_crear_lote(proveedor, tipo)
         else:
             proveedor = None
