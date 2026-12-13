@@ -447,7 +447,11 @@ class ServicioExterno(models.Model):
         ('PAGADO', 'Pagado'),
     ]
     pedido = models.ForeignKey(Pedido, on_delete=models.CASCADE, related_name='servicios_externos')
-    proveedor = models.ForeignKey(Proveedor, on_delete=models.PROTECT)
+    proveedor = models.ForeignKey(
+        Proveedor, on_delete=models.PROTECT, null=True, blank=True,
+        verbose_name='Proveedor',
+        help_text='Puede quedar vacío mientras el lote espera asignación de proveedor.',
+    )
     tipo = models.CharField(max_length=20, choices=TIPO_CHOICES)
     monto = models.DecimalField(max_digits=10, decimal_places=2)
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default='SOLICITADO')
@@ -493,6 +497,7 @@ class ServicioExterno(models.Model):
 # ============================================================
 class LoteServicio(models.Model):
     ESTADO_CHOICES = [
+        ('PENDIENTE_ASIGNACION', 'Pendiente de asignación'),
         ('ABIERTO', 'Abierto'),
         ('CERRADO', 'Cerrado'),
         ('PAGADO', 'Pagado'),
@@ -501,7 +506,8 @@ class LoteServicio(models.Model):
 
     numero = models.CharField(max_length=20, unique=True, blank=True)
     proveedor = models.ForeignKey(
-        Proveedor, on_delete=models.PROTECT, related_name='lotes_servicio'
+        Proveedor, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='lotes_servicio'
     )
     tipo = models.CharField(max_length=20, choices=ServicioExterno.TIPO_CHOICES)
     fecha_apertura = models.DateTimeField(auto_now_add=True)

@@ -108,6 +108,7 @@ urlpatterns = [
     path('inventario/movimiento/<int:movimiento_id>/costo/', views.inventario_movimiento_costo, name='inventario_movimiento_costo'),
     path('inventario/movimiento/<int:movimiento_id>/orden-trabajo/', views.inventario_orden_trabajo, name='inventario_orden_trabajo'),
     path('proveedores/<int:proveedor_id>/lotes/', views.proveedor_lotes, name='proveedor_lotes'),
+    path('proveedores/lotes/<int:lote_id>/asignar-proveedor/', views.lote_asignar_proveedor, name='lote_asignar_proveedor'),
     path('proveedores/lotes/<int:lote_id>/pagar/', views.proveedor_lote_pagar, name='proveedor_lote_pagar'),
     path('proveedores/lotes/<int:lote_id>/orden/', views.proveedor_lote_orden, name='proveedor_lote_orden'),
     path('finanzas/activos/', views.finanzas_activos, name='finanzas_activos'),

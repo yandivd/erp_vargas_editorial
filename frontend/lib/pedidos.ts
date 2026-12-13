@@ -109,6 +109,21 @@ export type PedidoDetail = PedidoListItem & {
   servicios_externos: ServicioExternoPedido[];
 };
 
+export type ProveedorOpcion = {
+  id: number;
+  nombre: string;
+  tipo: string;
+  tipo_label: string;
+};
+
+export type LotePendienteAsignacion = {
+  lote_id: number;
+  numero: string;
+  tipo: string;
+  tipo_label: string;
+  proveedores: ProveedorOpcion[];
+};
+
 export type CambioEstadoMasivoResultado = {
   actualizados: number;
   estado: {
@@ -116,6 +131,7 @@ export type CambioEstadoMasivoResultado = {
     nombre: string;
   };
   errores: string[];
+  lotes_pendientes?: LotePendienteAsignacion[];
 };
 
 export type MetodoPago = {
