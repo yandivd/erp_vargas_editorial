@@ -53,8 +53,7 @@ const roleLabels: Record<string, string> = {
   usuario: "Usuario",
 };
 
-const djangoUrl = (process.env.NEXT_PUBLIC_DJANGO_URL ?? "").replace(/\/+$/, "");
-const adminHref = djangoUrl ? `${djangoUrl}/admin/` : "/admin/";
+const adminHref = "/configuracion?seccion=basedatos";
 
 const sections: NavSection[] = [
   {

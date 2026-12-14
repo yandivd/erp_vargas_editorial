@@ -664,7 +664,8 @@ class ServicioFinanzas:
             metodo=metodo,
             concepto=f'{servicio_externo.get_tipo_display()} - {servicio_externo.pedido.libro.titulo}',
             pedido=servicio_externo.pedido,
-            proveedor=servicio_externo.proveedor
+            proveedor=servicio_externo.proveedor,
+            servicio_externo=servicio_externo,
         )
 
         if propina > 0:

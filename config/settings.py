@@ -161,9 +161,11 @@ MEDIA_ROOT = BASE_DIR / 'media'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Configuración de autenticación
-LOGIN_URL = 'login'
-LOGIN_REDIRECT_URL = 'dashboard'
-LOGOUT_REDIRECT_URL = 'login'
+# El backend Django ya no sirve vistas con plantillas: el login vive en el
+# frontend Next.js. Solo el admin usa su propio login.
+LOGIN_URL = f'{FRONTEND_URL}/login'
+LOGIN_REDIRECT_URL = FRONTEND_URL
+LOGOUT_REDIRECT_URL = f'{FRONTEND_URL}/login'
 
 # ==========================================
 # CONFIGURACIÓN PWA (App para el teléfono)

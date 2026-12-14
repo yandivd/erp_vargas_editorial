@@ -354,6 +354,8 @@ export type ProduccionKpis = {
   pedidos_estancados: number;
   capacidad_semanal: number;
   libros_producidos_30d: number;
+  ejemplares_impresos: number;
+  ejemplares_impresos_hoy: number;
 };
 
 export type TopLibro = {

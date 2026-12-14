@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Sum
+from core.managers import NoAnuladosManager
 from proveedores.models import Proveedor
 
 
@@ -133,11 +134,16 @@ class MovimientoInventario(models.Model):
         related_name='movimientos_inventario',
     )
     motivo = models.CharField(max_length=200, blank=True)
+    anulado = models.BooleanField(default=False, db_index=True, verbose_name='Anulado')
+
+    objects = NoAnuladosManager()
+    all_objects = models.Manager()
 
     class Meta:
         verbose_name = 'Movimiento de inventario'
         verbose_name_plural = 'Movimientos de inventario'
         ordering = ['-fecha']
+        base_manager_name = 'all_objects'
 
     def __str__(self):
         return f"{self.get_tipo_display()} {self.cantidad} {self.material.nombre}"
