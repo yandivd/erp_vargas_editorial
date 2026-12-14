@@ -3017,6 +3017,32 @@ def dashboard_produccion(desde=None, hasta=None):
         float(libros_producidos_30d) * 7 / DIAS_CAPACIDAD_TALLER, 1
     )
 
+    def _ejemplares_impresos(eventos_impreso):
+        pedidos_ids = eventos_impreso.values('pedido_id')
+        return (
+            Pedido.objects.filter(id__in=pedidos_ids).aggregate(
+                total=Sum('cantidad')
+            )['total']
+            or 0
+        )
+
+    eventos_impreso = HistorialEstado.objects.filter(
+        estado_nuevo__nombre='Impreso',
+        pedido__es_historico=False,
+    )
+    if desde:
+        eventos_impreso = eventos_impreso.filter(fecha__date__gte=desde)
+    if hasta:
+        eventos_impreso = eventos_impreso.filter(fecha__date__lte=hasta)
+    ejemplares_impresos = _ejemplares_impresos(eventos_impreso)
+
+    eventos_impreso_hoy = HistorialEstado.objects.filter(
+        estado_nuevo__nombre='Impreso',
+        fecha__date=timezone.localdate(),
+        pedido__es_historico=False,
+    )
+    ejemplares_impresos_hoy = _ejemplares_impresos(eventos_impreso_hoy)
+
     colores_estado = {
         e.nombre: e.color
         for e in Estado.objects.filter(nombre__in=ESTADOS_TIEMPO_ORDEN)
@@ -3109,6 +3135,8 @@ def dashboard_produccion(desde=None, hasta=None):
             'pedidos_estancados': len(pedidos_estancados_data),
             'capacidad_semanal': capacidad_semanal,
             'libros_producidos_30d': libros_producidos_30d,
+            'ejemplares_impresos': ejemplares_impresos,
+            'ejemplares_impresos_hoy': ejemplares_impresos_hoy,
         },
         'top10_data': top10_data,
         'ranking_data': ranking_data,

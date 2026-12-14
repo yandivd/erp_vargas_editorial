@@ -140,3 +140,36 @@ export async function guardarCatalogoConfig(config: CatalogoConfig): Promise<voi
     body: JSON.stringify(config),
   });
 }
+
+export type DbEditorModelo =
+  | "pedido"
+  | "movimiento_caja"
+  | "movimiento_inventario"
+  | "servicio_externo";
+
+export type DbEditorRegistro = Record<string, string | number | boolean | null>;
+
+export async function fetchDbEditor(
+  modelo: DbEditorModelo,
+  q: string,
+): Promise<DbEditorRegistro[]> {
+  const params = new URLSearchParams({ modelo });
+  if (q.trim()) {
+    params.set("q", q.trim());
+  }
+  const data = await apiFetch<{ registros: DbEditorRegistro[] }>(
+    `configuracion/db-editor/?${params.toString()}`,
+  );
+  return data.registros ?? [];
+}
+
+export async function anularRegistro(
+  modelo: DbEditorModelo,
+  id: number,
+): Promise<void> {
+  await apiFetch("configuracion/db-editor/anular/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ modelo, id }),
+  });
+}

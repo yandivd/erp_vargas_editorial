@@ -3,6 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db import models
 from django.utils import timezone
 
+from core.managers import NoAnuladosManager
 from proveedores.models import Proveedor
 from clientes.models import Cliente
 from pedidos.models import Pedido
@@ -58,11 +59,20 @@ class MovimientoCaja(models.Model):
     pedido = models.ForeignKey(Pedido, on_delete=models.SET_NULL, null=True, blank=True)
     proveedor = models.ForeignKey(Proveedor, on_delete=models.SET_NULL, null=True, blank=True)
     cliente = models.ForeignKey(Cliente, on_delete=models.SET_NULL, null=True, blank=True)
+    servicio_externo = models.ForeignKey(
+        'pedidos.ServicioExterno', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='pagos', verbose_name='Servicio externo'
+    )
+    anulado = models.BooleanField(default=False, db_index=True, verbose_name='Anulado')
+
+    objects = NoAnuladosManager()
+    all_objects = models.Manager()
 
     class Meta:
         verbose_name = 'Movimiento de caja'
         verbose_name_plural = 'Movimientos de caja'
         ordering = ['-fecha']
+        base_manager_name = 'all_objects'
 
     def __str__(self):
         return f"{self.get_tipo_display()}: {self.monto} - {self.concepto}"

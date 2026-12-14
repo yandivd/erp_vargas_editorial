@@ -263,6 +263,8 @@
         setText('kpiProdLibros', fmt.integer(k.libros_unicos));
         setText('kpiProdUnPedido', fmt.integer(k.libros_con_un_pedido));
         setText('kpiProdRepetidos', fmt.integer(k.libros_repetidos));
+        setText('kpiProdImpresos', fmt.integer(k.ejemplares_impresos));
+        setText('kpiProdImpresosHoy', fmt.integer(k.ejemplares_impresos_hoy));
         actualizarPeriodo(data.meta || {});
 
         const top10 = data.top10_data || [];

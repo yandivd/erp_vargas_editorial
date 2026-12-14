@@ -10,6 +10,7 @@ from django.utils.safestring import mark_safe
 from django.utils import timezone
 from django.db.models import Sum
 from clientes.models import Cliente, PROVINCIA_CHOICES
+from core.managers import NoAnuladosManager
 from proveedores.models import Proveedor
 
 
@@ -264,11 +265,16 @@ class Pedido(models.Model):
     )
     # En pedidos/models.py
     es_historico = models.BooleanField(default=False, help_text="Pedidos anteriores al uso del ERP")
+    anulado = models.BooleanField(default=False, db_index=True, verbose_name='Anulado')
+
+    objects = NoAnuladosManager()
+    all_objects = models.Manager()
 
     class Meta:
         verbose_name = 'Pedido'
         verbose_name_plural = 'Pedidos'
         ordering = ['-fecha_pedido']
+        base_manager_name = 'all_objects'
 
     def __str__(self):
         nombre_cliente = self.cliente.nombre if self.cliente else "Stock / Venta Directa"
@@ -463,11 +469,16 @@ class ServicioExterno(models.Model):
         'LoteServicio', on_delete=models.SET_NULL, null=True, blank=True,
         related_name='servicios'
     )
+    anulado = models.BooleanField(default=False, db_index=True, verbose_name='Anulado')
+
+    objects = NoAnuladosManager()
+    all_objects = models.Manager()
 
     class Meta:
         verbose_name = 'Servicio externo'
         verbose_name_plural = 'Servicios externos'
         ordering = ['-fecha_solicitud']
+        base_manager_name = 'all_objects'
 
     def __str__(self):
         return f"{self.get_tipo_display()} - Pedido #{self.pedido_id} - ${self.monto}"

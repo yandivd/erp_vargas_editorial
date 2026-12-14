@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ImageIcon, ListFilter, Save, Trash2 } from "lucide-react";
 import {
   crearBanner,
@@ -24,8 +24,15 @@ import {
   type TemaCatalogo,
 } from "@/lib/configuracion";
 import { normalizarUrlImagen } from "@/lib/libros";
+import DbEditor from "./DbEditor";
 
-type Seccion = "parametros" | "banners" | "tema" | "acabados" | "catalogo";
+type Seccion =
+  | "parametros"
+  | "banners"
+  | "tema"
+  | "acabados"
+  | "catalogo"
+  | "basedatos";
 
 type BorradorBanner = BannerInput;
 
@@ -86,7 +93,10 @@ function datosBanner(borrador: BorradorBanner): BannerInput {
 
 export default function ConfiguracionClient() {
   const router = useRouter();
-  const [seccion, setSeccion] = useState<Seccion>("parametros");
+  const searchParams = useSearchParams();
+  const [seccion, setSeccion] = useState<Seccion>(() =>
+    searchParams.get("seccion") === "basedatos" ? "basedatos" : "parametros",
+  );
   const [parametros, setParametros] = useState<ParametroEditable[]>([]);
   const [banners, setBanners] = useState<BannerAdmin[]>([]);
   const [borradores, setBorradores] = useState<Record<number, BorradorBanner>>({});
@@ -296,6 +306,7 @@ export default function ConfiguracionClient() {
           { id: "tema", label: "Decoración" },
           { id: "acabados", label: "Acabados" },
           { id: "catalogo", label: "Catálogo" },
+          { id: "basedatos", label: "Base de datos" },
         ].map((item) => (
           <button
             key={item.id}
@@ -568,6 +579,8 @@ export default function ConfiguracionClient() {
           </button>
         </section>
       ) : null}
+
+      {!cargando && seccion === "basedatos" ? <DbEditor /> : null}
 
       {!cargando && seccion === "catalogo" ? (
         <section className="max-w-xl rounded-xl border border-line bg-white p-4 shadow-sm md:p-6">

@@ -38,6 +38,7 @@ from clientes.services import (
     ServicioLeads,
     distribucion_clientes_occidente,
 )
+from core.anulaciones import ServicioAnulacion
 from core.api import obtener_dashboard_data
 from core.api_utils import payload_paginacion
 from core.busqueda import expresion_busqueda, normalizar_busqueda
@@ -4230,4 +4231,220 @@ def finanzas_divisas_venta(request):
             },
         },
         status=status.HTTP_201_CREATED,
+    )
+
+
+# ============================================================
+# EDITOR DE BASE DE DATOS (solo superusuarios)
+# ============================================================
+DB_EDITOR_MODELOS = (
+    'pedido',
+    'movimiento_caja',
+    'movimiento_inventario',
+    'servicio_externo',
+)
+
+
+def _db_editor_es_superusuario(request):
+    user = getattr(request, 'user', None)
+    return bool(user and user.is_authenticated and user.is_superuser)
+
+
+def _db_editor_datos_pedidos(request):
+    q = (request.query_params.get('q') or '').strip()
+    qs = Pedido.all_objects.select_related('cliente', 'libro', 'estado').order_by(
+        '-fecha_pedido'
+    )
+    if q:
+        filtro = (
+            Q(cliente__nombre__icontains=q)
+            | Q(libro__titulo__icontains=q)
+            | Q(estado__nombre__icontains=q)
+        )
+        if q.isdigit():
+            filtro |= Q(id=int(q))
+        qs = qs.filter(filtro)
+    return [
+        {
+            'id': pedido.id,
+            'referencia': f'#{pedido.id}',
+            'cliente': pedido.cliente.nombre if pedido.cliente else 'Stock / Venta directa',
+            'libro': pedido.libro.titulo if pedido.libro else '',
+            'cantidad': pedido.cantidad,
+            'precio_venta': float(pedido.precio_venta or 0),
+            'saldo_pendiente': float(pedido.saldo_pendiente or 0),
+            'estado': pedido.estado.nombre if pedido.estado else '',
+            'fecha': pedido.fecha_pedido.isoformat() if pedido.fecha_pedido else None,
+            'es_historico': pedido.es_historico,
+            'anulado': pedido.anulado,
+        }
+        for pedido in qs[:200]
+    ]
+
+
+def _db_editor_datos_movimientos_caja(request):
+    q = (request.query_params.get('q') or '').strip()
+    qs = MovimientoCaja.all_objects.select_related(
+        'proveedor', 'servicio_externo'
+    ).order_by('-fecha')
+    if q:
+        filtro = (
+            Q(concepto__icontains=q)
+            | Q(categoria__icontains=q)
+            | Q(proveedor__nombre__icontains=q)
+            | Q(tipo__icontains=q)
+        )
+        if q.isdigit():
+            filtro |= Q(pedido_id=int(q))
+        qs = qs.filter(filtro)
+    return [
+        {
+            'id': movimiento.id,
+            'fecha': movimiento.fecha.isoformat() if movimiento.fecha else None,
+            'tipo': movimiento.tipo,
+            'categoria': movimiento.categoria,
+            'monto': float(movimiento.monto or 0),
+            'moneda': movimiento.moneda,
+            'metodo': movimiento.metodo,
+            'concepto': movimiento.concepto,
+            'pedido_id': movimiento.pedido_id,
+            'proveedor': movimiento.proveedor.nombre if movimiento.proveedor else '',
+            'servicio_externo_id': movimiento.servicio_externo_id,
+            'anulado': movimiento.anulado,
+        }
+        for movimiento in qs[:200]
+    ]
+
+
+def _db_editor_datos_movimientos_inventario(request):
+    q = (request.query_params.get('q') or '').strip()
+    qs = MovimientoInventario.all_objects.select_related('material').order_by('-fecha')
+    if q:
+        filtro = Q(material__nombre__icontains=q) | Q(motivo__icontains=q)
+        if q.isdigit():
+            filtro |= Q(id=int(q)) | Q(pedido_id=int(q))
+        qs = qs.filter(filtro)
+    return [
+        {
+            'id': movimiento.id,
+            'fecha': movimiento.fecha.isoformat() if movimiento.fecha else None,
+            'tipo': movimiento.tipo,
+            'material': movimiento.material.nombre if movimiento.material else '',
+            'cantidad': float(movimiento.cantidad or 0),
+            'costo_total': float(movimiento.costo_total or 0),
+            'pedido_id': movimiento.pedido_id,
+            'motivo': movimiento.motivo,
+            'anulado': movimiento.anulado,
+        }
+        for movimiento in qs[:200]
+    ]
+
+
+def _db_editor_datos_servicios_externos(request):
+    q = (request.query_params.get('q') or '').strip()
+    qs = ServicioExterno.all_objects.select_related(
+        'proveedor', 'pedido'
+    ).order_by('-fecha_solicitud')
+    if q:
+        filtro = (
+            Q(tipo__icontains=q)
+            | Q(estado__icontains=q)
+            | Q(proveedor__nombre__icontains=q)
+        )
+        if q.isdigit():
+            filtro |= Q(pedido_id=int(q))
+        qs = qs.filter(filtro)
+    return [
+        {
+            'id': servicio.id,
+            'tipo': servicio.tipo,
+            'pedido_id': servicio.pedido_id,
+            'proveedor': servicio.proveedor.nombre if servicio.proveedor else '',
+            'monto': float(servicio.monto or 0),
+            'estado': servicio.estado,
+            'fecha': (
+                servicio.fecha_solicitud.isoformat()
+                if servicio.fecha_solicitud
+                else None
+            ),
+            'anulado': servicio.anulado,
+        }
+        for servicio in qs[:200]
+    ]
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def db_editor(request):
+    if not _db_editor_es_superusuario(request):
+        return Response(
+            {'ok': False, 'error': 'Solo un superusuario puede acceder.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    modelo = (request.query_params.get('modelo') or 'pedido').strip()
+    if modelo not in DB_EDITOR_MODELOS:
+        return Response(
+            {'ok': False, 'error': 'Modelo no soportado.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    constructores = {
+        'pedido': _db_editor_datos_pedidos,
+        'movimiento_caja': _db_editor_datos_movimientos_caja,
+        'movimiento_inventario': _db_editor_datos_movimientos_inventario,
+        'servicio_externo': _db_editor_datos_servicios_externos,
+    }
+    registros = constructores[modelo](request)
+    return Response(
+        {
+            'ok': True,
+            'data': {
+                'modelo': modelo,
+                'total': len(registros),
+                'registros': registros,
+            },
+        }
+    )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def db_editor_anular(request):
+    if not _db_editor_es_superusuario(request):
+        return Response(
+            {'ok': False, 'error': 'Solo un superusuario puede anular registros.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    modelo = str(request.data.get('modelo', '')).strip()
+    if modelo not in DB_EDITOR_MODELOS:
+        return Response(
+            {'ok': False, 'error': 'Modelo no soportado.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        pk = int(request.data.get('id'))
+    except (TypeError, ValueError):
+        return Response(
+            {'ok': False, 'error': 'Identificador inválido.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if modelo == 'pedido':
+        registro = get_object_or_404(Pedido.all_objects, pk=pk)
+        ServicioAnulacion.anular_pedido(registro)
+    elif modelo == 'movimiento_caja':
+        registro = get_object_or_404(MovimientoCaja.all_objects, pk=pk)
+        ServicioAnulacion.anular_movimiento_caja(registro)
+    elif modelo == 'movimiento_inventario':
+        registro = get_object_or_404(MovimientoInventario.all_objects, pk=pk)
+        ServicioAnulacion.anular_movimiento_inventario(registro)
+    else:
+        registro = get_object_or_404(ServicioExterno.all_objects, pk=pk)
+        ServicioAnulacion.anular_servicio_externo(registro)
+
+    return Response(
+        {'ok': True, 'data': {'modelo': modelo, 'id': pk, 'anulado': True}}
     )

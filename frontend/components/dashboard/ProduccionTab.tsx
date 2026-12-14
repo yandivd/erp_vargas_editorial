@@ -183,6 +183,18 @@ export default function ProduccionTab({ data }: { data: DashboardProduccion }) {
           sub={`${integer(data.kpis.libros_producidos_30d ?? 0)} libros en 30 días`}
           tone="cyan"
         />
+        <KpiCard
+          label="Libros Impresos"
+          value={integer(data.kpis.ejemplares_impresos ?? 0)}
+          sub="Ejemplares impresos en el período"
+          tone="emerald"
+        />
+        <KpiCard
+          label="Impresos Hoy"
+          value={integer(data.kpis.ejemplares_impresos_hoy ?? 0)}
+          sub="Ejemplares impresos hoy"
+          tone="amber"
+        />
       </div>
 
       <MaterialesCriticosCard materiales={data.materiales_criticos ?? []} />
