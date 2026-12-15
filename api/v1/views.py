@@ -20,6 +20,7 @@ from django.db.models.functions import Cast
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from datetime import timedelta
 from rest_framework import status, viewsets
 from rest_framework.decorators import (
     action,
@@ -57,6 +58,8 @@ from core.services import (
     pedidos_estancados_queryset,
     ServicioUtilidadRetirable,
     total_para_kpi,
+    dashboard_control_financiero,
+    normalizar_periodo,
 )
 from empleados.models import Empleado, PagoNomina
 from finanzas.models import ActivoFijo, CierreCaja, GastoOperativo, MovimientoCaja, RetiroUtilidad
@@ -367,6 +370,28 @@ def tarjeta_qr(request):
 @permission_classes([IsAuthenticated])
 def materiales_criticos(request):
     return Response({'ok': True, 'data': calcular_materiales_criticos()})
+
+
+@api_view(['GET'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def dashboard_control_financiero_view(request):
+    desde, hasta, modo = normalizar_periodo(
+        request.GET.get('desde', ''),
+        request.GET.get('hasta', ''),
+        request.GET.get('modo', ''),
+    )
+    incluir_historial = str(request.GET.get('incluir_historial', '')).lower() in ('1', 'true', 'yes', 'si', 'sí')
+    if modo == 'global':
+        incluir_historial = True
+    data = dashboard_control_financiero(desde, hasta, incluir_historial=incluir_historial)
+    data.setdefault('meta', {})
+    data['meta'].update({
+        'desde': desde.isoformat() if desde else '',
+        'hasta': hasta.isoformat() if hasta else '',
+        'modo': modo,
+    })
+    return Response({'ok': True, 'data': data})
 
 
 @api_view(['GET'])

@@ -888,10 +888,45 @@ export type DashboardDistribucionUtilidades = {
   };
 };
 
+
+export type ControlFinancieroEstado = "VERDE" | "AMARILLO" | "ROJO" | "ESTIMADO" | "INCOMPLETO";
+
+export type ControlFinancieroIndicador = {
+  valor: number | string | null | Record<string, unknown>;
+  formula_explicada: string;
+  desglose: unknown;
+  estado: ControlFinancieroEstado | string;
+  notas: string[];
+};
+
+export type DashboardControlFinanciero = {
+  meta: DashboardMeta & {
+    fecha_actualizacion: string;
+    metodo_costo: string;
+  };
+  liquidez: {
+    saldo_disponible_total: ControlFinancieroIndicador;
+    saldo_cup: ControlFinancieroIndicador;
+    saldo_usd: ControlFinancieroIndicador;
+    reserva_divisa: ControlFinancieroIndicador;
+    flujo_proyectado_4_semanas: ControlFinancieroIndicador;
+    minimo_proyectado: ControlFinancieroIndicador;
+    alerta: ControlFinancieroIndicador;
+    dinero_comprometido: ControlFinancieroIndicador;
+  };
+  rentabilidad: {
+    ingresos_reconocidos: ControlFinancieroIndicador;
+    cogs: ControlFinancieroIndicador;
+    utilidad_operativa: ControlFinancieroIndicador;
+    margen_por_pedido: ControlFinancieroIndicador;
+    punto_equilibrio: ControlFinancieroIndicador;
+  };
+};
 export type DashboardData =
   | DashboardResumen
   | DashboardFinanzas
   | DashboardFlujoCajaProyectado
+  | DashboardControlFinanciero
   | DashboardProduccion
   | DashboardClientes
   | DashboardFidelidad

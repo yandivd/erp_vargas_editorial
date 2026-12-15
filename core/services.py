@@ -5104,6 +5104,472 @@ def dashboard_distribucion_utilidades(desde=None, hasta=None, incluir_historial=
     }
 
 
+
+
+def _indicador_control_financiero(valor, formula, desglose, estado='OK', notas=None):
+    return {
+        'valor': valor,
+        'formula_explicada': formula,
+        'desglose': desglose,
+        'estado': estado,
+        'notas': notas or [],
+    }
+
+
+def _decimal(valor, default=Decimal('0')):
+    if valor in (None, ''):
+        return default
+    try:
+        return Decimal(str(valor))
+    except (InvalidOperation, TypeError, ValueError):
+        return default
+
+
+def dashboard_control_financiero(desde=None, hasta=None, incluir_historial=False):
+    """Bloque Liquidez + Rentabilidad para pestaña Control Financiero.
+    Reglas: anticipos no son ventas; compras inventario no son consumo hasta
+    SALIDA; servicios se reconocen al RECIBIR/PAGAR (no al solicitar); retiros
+    del propietario no son gasto operativo; estimaciones se marcan.
+    """
+    from core.models import Parametro
+    from finanzas.services import ServicioFinanzas
+
+    hoy = timezone.localdate()
+    if desde is None and hasta is None and not incluir_historial:
+        desde, hasta = rango_mensual_actual()
+    if desde and hasta and desde > hasta:
+        desde, hasta = hasta, desde
+
+    tasa, advertencia_tasa = tasa_cambio()
+
+    # ---------------- LIQUIDEZ ----------------
+    saldo_cup = Decimal(str(ServicioFinanzas.saldo_caja('CUP')))
+    saldo_usd = Decimal(str(ServicioFinanzas.saldo_caja('USD')))
+    saldo_usd_equiv_cup = convertir_usd_a_cup(saldo_usd, tasa)
+    saldo_disponible_total = saldo_cup + saldo_usd_equiv_cup
+    reserva_divisa_pct = (
+        (saldo_usd_equiv_cup / saldo_disponible_total * Decimal('100'))
+        if saldo_disponible_total > 0 else Decimal('0')
+    )
+
+    # Anticipos = pasivo: saldo_pendiente de pedidos NO entregados/no finales? spec: "Suma de anticipo_recibido de pedidos NO entregados"
+    pedidos_no_entregados = (
+        Pedido.objects.filter(cliente__isnull=False)
+        .exclude(estado__nombre='Entregado')
+        .exclude(estado__nombre='Cancelado')
+    )
+    anticipos_qs = pedidos_no_entregados.filter(anticipo_recibido__gt=0)
+    dinero_comprometido = anticipos_qs.aggregate(t=Sum('anticipo_recibido'))['t'] or Decimal('0')
+    anticipos_desglose = []
+    for p in anticipos_qs.select_related('cliente', 'estado', 'libro').order_by('-fecha_pedido')[:200]:
+        anticipos_desglose.append({
+            'pedido_id': p.id,
+            'referencia': p.referencia_externa or f'#{p.id}',
+            'cliente': p.cliente.nombre if p.cliente_id else '',
+            'estado': p.estado.nombre if p.estado_id else '',
+            'anticipo_recibido': float(p.anticipo_recibido or 0),
+            'precio_venta': float(p.precio_venta or 0),
+            'fecha_pedido': timezone.localtime(p.fecha_pedido).date().isoformat() if p.fecha_pedido else None,
+        })
+
+    # Proyección flujo caja (reutiliza función existente)
+    proyeccion = proyeccion_flujo_caja_4_semanas(desde, hasta, incluir_historial=incluir_historial)
+    kpis_proy = proyeccion.get('kpis', {})
+    saldo_minimo_proyectado = Decimal(str(kpis_proy.get('saldo_minimo_cup', 0) or 0))
+    semanas = proyeccion.get('semanas', [])
+    origen_gastos_fijos = proyeccion.get('meta', {}).get('origen_gastos_fijos', 'gasto_operativo_fijo_mensual')
+    # Gastos fijos del mes (para semáforo). Usamos el parámetro/config real.
+    gasto_fijo_mensual = _decimal(Parametro.get('gasto_operativo_fijo_mensual', Decimal('0')))
+    if gasto_fijo_mensual <= 0:
+        # fallback: promedio últimos 30 días de GASTO_OPERATIVO (mismo criterio que proyección)
+        fecha_historica = hoy - timedelta(days=30)
+        movs_gf = MovimientoCaja.objects.filter(
+            tipo='EGRESO', categoria='GASTO_OPERATIVO',
+            fecha__date__gt=fecha_historica, fecha__date__lte=hoy,
+        )
+        total_gf = Decimal('0')
+        for m in movs_gf:
+            total_gf += (Decimal(str(m.monto or 0)) * tasa) if m.moneda == 'USD' else Decimal(str(m.monto or 0))
+        gasto_fijo_mensual = total_gf
+        origen_gastos_fijos = 'promedio_30_dias_gasto_operativo'
+
+    if saldo_minimo_proyectado < 0:
+        alerta_liquidez = 'ROJO'
+        alerta_msg = 'El saldo mínimo proyectado cae por debajo de 0.'
+    elif saldo_minimo_proyectado < gasto_fijo_mensual:
+        alerta_liquidez = 'AMARILLO'
+        alerta_msg = 'El saldo mínimo proyectado no cubre los gastos fijos del mes.'
+    else:
+        alerta_liquidez = 'VERDE'
+        alerta_msg = 'El saldo mínimo proyectado cubre los gastos fijos del mes.'
+
+    liquidez = {
+        'saldo_disponible_total': _indicador_control_financiero(
+            {
+                'total_cup': float(saldo_disponible_total.quantize(Decimal('0.01'))),
+                'saldo_cup': float(saldo_cup.quantize(Decimal('0.01'))),
+                'saldo_usd': float(saldo_usd.quantize(Decimal('0.01'))),
+                'saldo_usd_equiv_cup': float(saldo_usd_equiv_cup.quantize(Decimal('0.01'))),
+                'tasa_cambio': float(tasa),
+            },
+            'Saldo Disponible Total = saldo_caja(CUP) + (saldo_caja(USD) * tasa_cambio)',
+            [
+                {'concepto': 'Saldo caja CUP', 'monto_cup': float(saldo_cup.quantize(Decimal('0.01')))},
+                {'concepto': 'Saldo caja USD', 'monto_usd': float(saldo_usd.quantize(Decimal('0.01'))), 'tasa': float(tasa), 'equivalente_cup': float(saldo_usd_equiv_cup.quantize(Decimal('0.01')))},
+            ],
+            'ESTIMADO' if advertencia_tasa else 'OK',
+            ['Tasa de cambio por defecto (1:1); configura Tasa_cambio.'] if advertencia_tasa else [],
+        ),
+        'reserva_divisa': _indicador_control_financiero(
+            {
+                'porcentaje': float(reserva_divisa_pct.quantize(Decimal('0.01'))),
+                'saldo_usd_equiv_cup': float(saldo_usd_equiv_cup.quantize(Decimal('0.01'))),
+                'saldo_disponible_total_cup': float(saldo_disponible_total.quantize(Decimal('0.01'))),
+            },
+            'Reserva en Divisa (%) = (saldo_caja(USD) * tasa) / Saldo Disponible Total * 100',
+            [
+                {'concepto': 'USD en caja (equiv. CUP)', 'monto_cup': float(saldo_usd_equiv_cup.quantize(Decimal('0.01')))},
+                {'concepto': 'Saldo disponible total (CUP)', 'monto_cup': float(saldo_disponible_total.quantize(Decimal('0.01')))},
+            ],
+            'ESTIMADO' if advertencia_tasa else 'OK',
+            ['Tasa de cambio por defecto (1:1); configura Tasa_cambio.'] if advertencia_tasa else [],
+        ),
+        'flujo_caja_proyectado': _indicador_control_financiero(
+            {
+                'saldo_minimo_proyectado_cup': float(saldo_minimo_proyectado.quantize(Decimal('0.01'))),
+                'semanas': semanas,
+                'saldo_inicial_cup': kpis_proy.get('saldo_inicial_cup', 0),
+            },
+            'Flujo proyectado (4 semanas) = saldo inicial + entradas proyectadas - salidas proyectadas por semana (reutiliza proyección existente).',
+            semanas,
+            'ESTIMADO',
+            ['Proyección basada en pedidos activos/servicios/materiales y parámetros; no es resultado contable definitivo.'],
+        ),
+        'alerta_liquidez': _indicador_control_financiero(
+            {
+                'nivel': alerta_liquidez,
+                'mensaje': alerta_msg,
+                'saldo_minimo_proyectado_cup': float(saldo_minimo_proyectado.quantize(Decimal('0.01'))),
+                'gastos_fijos_mes_cup': float(gasto_fijo_mensual.quantize(Decimal('0.01'))),
+                'origen_gastos_fijos': origen_gastos_fijos,
+            },
+            "Alerta = ROJO si saldo_minimo_proyectado < 0; AMARILLO si < gastos_fijos_mes; VERDE si >= gastos_fijos_mes.",
+            [
+                {'concepto': 'Saldo mínimo proyectado (CUP)', 'monto_cup': float(saldo_minimo_proyectado.quantize(Decimal('0.01')))},
+                {'concepto': 'Gastos fijos del mes (CUP)', 'monto_cup': float(gasto_fijo_mensual.quantize(Decimal('0.01'))), 'origen': origen_gastos_fijos},
+            ],
+            'ESTIMADO',
+            ['Depende de proyección y del parámetro/promedio de gastos fijos.'],
+        ),
+        'dinero_comprometido_anticipos': _indicador_control_financiero(
+            {
+                'total_cup': float(Decimal(str(dinero_comprometido)).quantize(Decimal('0.01'))),
+                'cantidad_pedidos': anticipos_qs.count(),
+            },
+            'Dinero comprometido (anticipos) = SUM(anticipo_recibido) de pedidos NO entregados (pasivo).',
+            anticipos_desglose,
+            'OK',
+            ['Pasivo: no es venta reconocida hasta la entrega.'],
+        ),
+    }
+
+    # ---------------- RENTABILIDAD (DEVENGADO) ----------------
+    # Ingresos reconocidos: pedidos Entregado del período por fecha_entrega_real
+    pedidos_entregados = Pedido.objects.filter(
+        cliente__isnull=False,
+        estado__nombre='Entregado',
+    )
+    if desde:
+        pedidos_entregados = pedidos_entregados.filter(fecha_entrega_real__date__gte=desde)
+    if hasta:
+        pedidos_entregados = pedidos_entregados.filter(fecha_entrega_real__date__lte=hasta)
+    pedidos_entregados = pedidos_entregados.select_related('cliente', 'libro', 'estado')
+    pedidos_entregados_ids = list(pedidos_entregados.values_list('id', flat=True))
+
+    ingresos_reconocidos = pedidos_entregados.aggregate(t=Sum('precio_venta'))['t'] or Decimal('0')
+    ingresos_desglose = []
+    for p in pedidos_entregados.order_by('-fecha_entrega_real', '-id')[:300]:
+        ingresos_desglose.append({
+            'pedido_id': p.id,
+            'referencia': p.referencia_externa or f'#{p.id}',
+            'cliente': p.cliente.nombre if p.cliente_id else '',
+            'libro': p.libro.titulo if p.libro_id else '',
+            'fecha_entrega_real': timezone.localtime(p.fecha_entrega_real).date().isoformat() if p.fecha_entrega_real else None,
+            'precio_venta': float(p.precio_venta or 0),
+        })
+
+    # COGS inventario: SALIDAS reales asociadas a esos pedidos entregados
+    salidas = MovimientoInventario.objects.filter(
+        tipo='SALIDA', pedido_id__in=pedidos_entregados_ids
+    ).select_related('material', 'pedido', 'pedido__cliente')
+    cogs_inventario = salidas.aggregate(t=Sum('costo_total'))['t'] or Decimal('0')
+    cogs_inv_desglose = []
+    incompleto_cogs = False
+    for s in salidas.order_by('-fecha')[:300]:
+        costo = s.costo_total
+        if costo is None:
+            incompleto_cogs = True
+        cogs_inv_desglose.append({
+            'movimiento_id': s.id,
+            'fecha': timezone.localtime(s.fecha).date().isoformat() if s.fecha else None,
+            'material': s.material.nombre if s.material_id else '',
+            'cantidad': float(s.cantidad or 0),
+            'costo_total': float(costo or 0),
+            'pedido_id': s.pedido_id,
+            'pedido_referencia': (s.pedido.referencia_externa or f'#{s.pedido_id}') if s.pedido_id else '',
+        })
+
+    # COGS servicios externos: RECIBIDO o PAGADO de esos pedidos entregados
+    servicios_cogs = ServicioExterno.objects.filter(
+        pedido_id__in=pedidos_entregados_ids,
+        estado__in=['RECIBIDO', 'PAGADO'],
+    ).select_related('pedido', 'pedido__cliente', 'proveedor')
+    cogs_servicios = servicios_cogs.aggregate(t=Sum('monto'))['t'] or Decimal('0')
+    cogs_srv_desglose = []
+    for sv in servicios_cogs.order_by('-fecha_solicitud')[:300]:
+        cogs_srv_desglose.append({
+            'servicio_id': sv.id,
+            'tipo': sv.get_tipo_display(),
+            'estado': sv.estado,
+            'monto': float(sv.monto or 0),
+            'pedido_id': sv.pedido_id,
+            'pedido_referencia': (sv.pedido.referencia_externa or f'#{sv.pedido_id}') if sv.pedido_id else '',
+            'proveedor': sv.proveedor.nombre if sv.proveedor_id else '',
+            'fecha_recepcion': timezone.localtime(sv.fecha_recepcion).date().isoformat() if sv.fecha_recepcion else None,
+        })
+    # marca incompleto si hay servicios solicitados (no recibidos) de pedidos entregados
+    servicios_pendientes = ServicioExterno.objects.filter(
+        pedido_id__in=pedidos_entregados_ids, estado='SOLICITADO'
+    ).count()
+    if servicios_pendientes > 0:
+        incompleto_cogs = True
+
+    cogs_total = (Decimal(str(cogs_inventario)) + Decimal(str(cogs_servicios)))
+    cogs_estado = 'INCOMPLETO' if incompleto_cogs else 'OK'
+    cogs_notas = []
+    if servicios_pendientes > 0:
+        cogs_notas.append(f'Hay {servicios_pendientes} servicio(s) externo(s) aún SOLICITADO (no recibido) en pedidos entregados; costo no reconocido hasta recepción.')
+    if not pedidos_entregados_ids:
+        cogs_notas.append('No hay pedidos entregados en el período.')
+
+    # Gastos operativos (generales) del período: MovimientoCaja GASTO_OPERATIVO, excluye no operativos/transferencias/retiros/compra material
+    gastos_op_qs = MovimientoCaja.objects.filter(
+        tipo='EGRESO', categoria='GASTO_OPERATIVO'
+    )
+    if desde:
+        gastos_op_qs = gastos_op_qs.filter(fecha__date__gte=desde)
+    if hasta:
+        gastos_op_qs = gastos_op_qs.filter(fecha__date__lte=hasta)
+    gastos_operativos = Decimal('0')
+    gastos_op_desglose = []
+    for m in gastos_op_qs.order_by('-fecha')[:300]:
+        monto_cup = (Decimal(str(m.monto or 0)) * tasa) if m.moneda == 'USD' else Decimal(str(m.monto or 0))
+        gastos_operativos += monto_cup
+        gastos_op_desglose.append({
+            'movimiento_id': m.id,
+            'fecha': timezone.localtime(m.fecha).date().isoformat() if m.fecha else None,
+            'concepto': m.concepto or '',
+            'monto': float(m.monto or 0),
+            'moneda': m.moneda,
+            'monto_cup': float(monto_cup.quantize(Decimal('0.01'))),
+        })
+
+    # Nómina devengada (fija) del período: suma salarios_base de empleados activos
+    empleados_activos = list(Empleado.objects.filter(activo=True).order_by('nombre'))
+    nomina_devengada = sum((Decimal(str(e.salario_base or 0)) for e in empleados_activos), Decimal('0'))
+    nomina_desglose = [{
+        'empleado_id': e.id, 'nombre': e.nombre, 'cargo': e.get_cargo_display(),
+        'salario_base': float(e.salario_base or 0),
+    } for e in empleados_activos]
+    nomina_estado = 'OK' if empleados_activos else 'INCOMPLETO'
+    nomina_notas = [] if empleados_activos else ['No hay empleados activos con salario configurado.']
+
+    # Depreciación del período
+    depreciacion = depreciacion_activos_periodo(desde, hasta)
+    activos_dep = []
+    for a in ActivoFijo.objects.filter(activo=True).order_by('nombre'):
+        dep_m = a.depreciacion_mensual
+        if dep_m > 0:
+            activos_dep.append({
+                'activo_id': a.id, 'nombre': a.nombre,
+                'depreciacion_mensual': float(dep_m),
+                'valor_compra': float(a.valor_compra or 0),
+            })
+    depreciacion_estado = 'OK' if activos_dep else 'OK'
+    depreciacion_notas = ['Gasto contable (depreciación); no es salida de caja.']
+
+    utilidad_operativa = (
+        Decimal(str(ingresos_reconocidos)) - cogs_total - gastos_operativos - nomina_devengada - Decimal(str(depreciacion))
+    )
+
+    # Margen por pedido entregado (%) = (Ingresos - COGS) / Ingresos * 100
+    margen_pedido = (
+        ((Decimal(str(ingresos_reconocidos)) - cogs_total) / Decimal(str(ingresos_reconocidos)) * Decimal('100'))
+        if Decimal(str(ingresos_reconocidos)) > 0 else None
+    )
+    margen_estado = 'INCOMPLETO' if (ingresos_reconocidos <= 0 or incompleto_cogs) else 'OK'
+    margen_notas = []
+    if ingresos_reconocidos <= 0:
+        margen_notas.append('Sin ingresos reconocidos en el período; margen no calculable.')
+    if incompleto_cogs:
+        margen_notas.append('COGS incompleto; margen puede estar sobreestimado.')
+
+    # Punto de equilibrio = Gastos Fijos Totales / Margen de Contribución
+    # Margen de contribución (ratio) = (Ingresos - COGS) / Ingresos
+    margen_contribucion_ratio = (
+        ((Decimal(str(ingresos_reconocidos)) - cogs_total) / Decimal(str(ingresos_reconocidos)))
+        if Decimal(str(ingresos_reconocidos)) > 0 else Decimal('0')
+    )
+    gastos_fijos_totales = gastos_operativos + nomina_devengada + Decimal(str(depreciacion))
+    punto_equilibrio = (
+        (gastos_fijos_totales / margen_contribucion_ratio)
+        if margen_contribucion_ratio > 0 else None
+    )
+    pe_estado = 'INCOMPLETO' if (margen_contribucion_ratio <= 0 or incompleto_cogs) else 'ESTIMADO'
+    pe_notas = ['Usa margen de contribución del período (devengado) y gastos fijos totales (operativos + nómina devengada + depreciación).']
+    if margen_contribucion_ratio <= 0:
+        pe_notas.append('Margen de contribución <= 0; punto de equilibrio no calculable.')
+    if incompleto_cogs:
+        pe_notas.append('COGS incompleto; resultado estimado.')
+
+    rentabilidad = {
+        'ingresos_reconocidos': _indicador_control_financiero(
+            float(Decimal(str(ingresos_reconocidos)).quantize(Decimal('0.01'))),
+            "Ingresos reconocidos = SUM(precio_venta) de pedidos con estado 'Entregado' en el período (por fecha de entrega real). No usa caja ni anticipos.",
+            ingresos_desglose,
+            'OK' if pedidos_entregados_ids else 'OK',
+            [f'{len(pedidos_entregados_ids)} pedido(s) entregado(s) en el período.'],
+        ),
+        'costos_directos_cogs': _indicador_control_financiero(
+            float(cogs_total.quantize(Decimal('0.01'))),
+            "COGS = SUM(costo_total) de MovimientoInventario SALIDA asociado a pedidos entregados + SUM(monto) de ServicioExterno RECIBIDO/PAGADO de esos pedidos. No usa CosteadorPedido.",
+            {
+                'inventario_salidas': cogs_inv_desglose,
+                'servicios_externos_recibidos': cogs_srv_desglose,
+                'total_inventario_cup': float(Decimal(str(cogs_inventario)).quantize(Decimal('0.01'))),
+                'total_servicios_cup': float(Decimal(str(cogs_servicios)).quantize(Decimal('0.01'))),
+            },
+            cogs_estado,
+            cogs_notas,
+        ),
+        'utilidad_operativa': _indicador_control_financiero(
+            float(utilidad_operativa.quantize(Decimal('0.01'))),
+            'Utilidad Operativa = Ingresos Reconocidos - COGS - Gastos Operativos - Nómina devengada - Depreciación.',
+            [
+                {'concepto': 'Ingresos reconocidos', 'monto_cup': float(Decimal(str(ingresos_reconocidos)).quantize(Decimal('0.01')))},
+                {'concepto': 'COGS (inventario + servicios recibidos)', 'monto_cup': float(cogs_total.quantize(Decimal('0.01')))},
+                {'concepto': 'Gastos operativos (generales)', 'monto_cup': float(gastos_operativos.quantize(Decimal('0.01')))},
+                {'concepto': 'Nómina devengada', 'monto_cup': float(nomina_devengada.quantize(Decimal('0.01')))},
+                {'concepto': 'Depreciación', 'monto_cup': float(Decimal(str(depreciacion)).quantize(Decimal('0.01')))},
+            ],
+            'INCOMPLETO' if (incompleto_cogs or nomina_estado == 'INCOMPLETO') else 'OK',
+            ([*cogs_notas, *nomina_notas] or ['Cálculo devengado; no mezcla retiros del dueño ni compras de inventario no consumidas.']),
+        ),
+        'margen_por_pedido_entregado': _indicador_control_financiero(
+            float(margen_pedido.quantize(Decimal('0.01'))) if margen_pedido is not None else None,
+            'Margen por Pedido Entregado (%) = (Ingresos Reconocidos - COGS) / Ingresos Reconocidos * 100.',
+            [
+                {'concepto': 'Ingresos reconocidos', 'monto_cup': float(Decimal(str(ingresos_reconocidos)).quantize(Decimal('0.01')))},
+                {'concepto': 'COGS', 'monto_cup': float(cogs_total.quantize(Decimal('0.01')))},
+                {'concepto': 'Utilidad bruta (Ingresos-COGS)', 'monto_cup': float((Decimal(str(ingresos_reconocidos)) - cogs_total).quantize(Decimal('0.01')))},
+            ],
+            margen_estado,
+            margen_notas,
+        ),
+        'punto_equilibrio': _indicador_control_financiero(
+            float(punto_equilibrio.quantize(Decimal('0.01'))) if punto_equilibrio is not None else None,
+            'Punto de Equilibrio (ventas CUP) = Gastos Fijos Totales / Margen de Contribución. Margen de Contribución = (Ingresos - COGS) / Ingresos.',
+            [
+                {'concepto': 'Gastos fijos totales (op. + nómina devengada + depreciación)', 'monto_cup': float(gastos_fijos_totales.quantize(Decimal('0.01')))},
+                {'concepto': 'Margen de contribución (ratio)', 'valor': float(margen_contribucion_ratio.quantize(Decimal('0.0001'))) if ingresos_reconocidos > 0 else None},
+                {'concepto': 'Gastos operativos', 'monto_cup': float(gastos_operativos.quantize(Decimal('0.01')))},
+                {'concepto': 'Nómina devengada', 'monto_cup': float(nomina_devengada.quantize(Decimal('0.01')))},
+                {'concepto': 'Depreciación', 'monto_cup': float(Decimal(str(depreciacion)).quantize(Decimal('0.01')))},
+            ],
+            pe_estado,
+            pe_notas,
+        ),
+        'detalle_gastos_operativos': _indicador_control_financiero(
+            float(gastos_operativos.quantize(Decimal('0.01'))),
+            "Gastos Operativos = SUM(monto en CUP) de MovimientoCaja tipo EGRESO categoría GASTO_OPERATIVO del período (excluye retiros, compras inventario, transferencias).",
+            gastos_op_desglose,
+            'OK',
+            [],
+        ),
+        'detalle_nomina_devengada': _indicador_control_financiero(
+            float(nomina_devengada.quantize(Decimal('0.01'))),
+            'Nómina devengada = SUM(salario_base) de empleados activos (devengo fijo del período).',
+            nomina_desglose,
+            nomina_estado,
+            nomina_notas,
+        ),
+        'detalle_depreciacion': _indicador_control_financiero(
+            float(Decimal(str(depreciacion)).quantize(Decimal('0.01'))),
+            'Depreciación = depreciación contable de activos fijos para el período (no salida de caja).',
+            activos_dep,
+            depreciacion_estado,
+            depreciacion_notas,
+        ),
+    }
+
+    # aliases / campos esperados por frontend
+    monedas_ref = resumen_monedas(None, None, incluir_historial=True)
+    liquidez_real_ref, _ = liquidez_real_data(monedas_ref, tasa)
+    saldo_cup = Decimal(str(liquidez_real_ref.get('saldo_cup') or 0))
+    saldo_usd = Decimal(str(liquidez_real_ref.get('saldo_usd') or 0))
+    saldo_cup_ind = _indicador_control_financiero(
+        float(saldo_cup.quantize(Decimal('0.01'))),
+        'Saldo CUP = saldo actual de caja en CUP (liquidez real / último arqueo o saldo sistema).',
+        [{'concepto': 'Saldo CUP', 'monto_cup': float(saldo_cup.quantize(Decimal('0.01')))}],
+        'OK',
+        [],
+    )
+    saldo_usd_ind = _indicador_control_financiero(
+        float(saldo_usd.quantize(Decimal('0.01'))),
+        'Saldo USD = saldo actual de caja en USD; equivalente CUP = USD * tasa de cambio.',
+        [
+            {'concepto': 'Saldo USD', 'monto_usd': float(saldo_usd.quantize(Decimal('0.01')))},
+            {'concepto': 'Tasa de cambio', 'valor': float(tasa)},
+            {'concepto': 'Equivalente CUP', 'monto_cup': float((saldo_usd * tasa).quantize(Decimal('0.01')))},
+        ],
+        'OK' if not advertencia_tasa else 'ESTIMADO',
+        ['La conversión a CUP depende de la tasa configurada.'] if not advertencia_tasa else ['Tasa no configurada; se usa tasa por defecto (ESTIMADO).'],
+    )
+    minimo_val = None
+    try:
+        minimo_val = liquidez['flujo_caja_proyectado']['valor'].get('saldo_minimo_proyectado_cup')
+    except Exception:
+        pass
+    minimo_ind = _indicador_control_financiero(
+        float(_decimal(minimo_val).quantize(Decimal('0.01'))) if minimo_val is not None else None,
+        'Mínimo proyectado = mínimo saldo acumulado en el flujo de caja proyectado a 4 semanas.',
+        liquidez['flujo_caja_proyectado'].get('desglose', []),
+        liquidez['alerta_liquidez'].get('estado', 'ESTIMADO'),
+        ['Derivado del flujo de caja proyectado a 4 semanas.'],
+    )
+
+    liquidez['saldo_cup'] = saldo_cup_ind
+    liquidez['saldo_usd'] = saldo_usd_ind
+    liquidez['flujo_proyectado_4_semanas'] = liquidez['flujo_caja_proyectado']
+    liquidez['minimo_proyectado'] = minimo_ind
+    liquidez['alerta'] = liquidez['alerta_liquidez']
+    liquidez['dinero_comprometido'] = liquidez['dinero_comprometido_anticipos']
+    rentabilidad['cogs'] = rentabilidad['costos_directos_cogs']
+    rentabilidad['margen_por_pedido'] = rentabilidad['margen_por_pedido_entregado']
+
+    return {
+        'meta': {
+            'desde': desde.isoformat() if desde else '',
+            'hasta': hasta.isoformat() if hasta else '',
+            'modo': 'global' if incluir_historial and not desde and not hasta else 'personalizado',
+            'fecha_actualizacion': timezone.localtime().isoformat(),
+            'tasa_cambio': float(tasa),
+            'advertencia_tasa': advertencia_tasa,
+        },
+        'liquidez': liquidez,
+        'rentabilidad': rentabilidad,
+    }
+
 def proyeccion_flujo_caja_4_semanas(desde=None, hasta=None, incluir_historial=False):
     from core.models import Parametro
 

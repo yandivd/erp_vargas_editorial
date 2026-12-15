@@ -17,6 +17,7 @@ from .services import (
     normalizar_periodo,
     proyeccion_flujo_caja_4_semanas,
     tasa_cambio,
+    dashboard_control_financiero,
 )
 
 
@@ -64,6 +65,11 @@ def _calcular_dashboard_data(tab, desde, hasta, modo):
         data = proyeccion_flujo_caja_4_semanas(
             desde, hasta, incluir_historial=incluir_historial
         )
+
+    elif tab == 'control_financiero':
+        data = dashboard_control_financiero(
+            desde, hasta, incluir_historial=incluir_historial
+        )
     elif tab == 'distribucion_utilidades':
         data = dashboard_distribucion_utilidades(
             desde, hasta, incluir_historial=incluir_historial
@@ -93,6 +99,7 @@ def obtener_dashboard_data(tab, desde_str='', hasta_str='', modo=''):
         'resumen',
         'finanzas',
         'flujo_caja_proyectado',
+        'control_financiero',
         'produccion',
         'clientes',
         'fidelidad',
