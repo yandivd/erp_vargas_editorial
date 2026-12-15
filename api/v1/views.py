@@ -551,6 +551,7 @@ def _libro_publico_data(libro, request):
         'imagen_con_esquineros': libro.imagen_con_esquineros or None,
         'imagen_con_cantos': libro.imagen_con_cantos or None,
         'disponible': libro.disponible,
+        'edicion_especial': bool(getattr(libro, 'edicion_especial', False)),
     }
 
 
@@ -584,6 +585,8 @@ def _libros_comprados_junto_a(libro_ids, excluir_ids):
 @permission_classes([AllowAny])
 def catalogo(request):
     libros = Book.objects.filter(oculto_catalogo=False)
+    if _es_verdadero(request.query_params.get('edicion_especial')):
+        libros = libros.filter(edicion_especial=True)
     busqueda = request.query_params.get('q', '').strip()
     if busqueda:
         termino = normalizar_busqueda(busqueda)

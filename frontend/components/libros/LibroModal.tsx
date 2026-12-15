@@ -57,6 +57,7 @@ export default function LibroModal({ libro }: LibroModalProps) {
   const [parametrosError, setParametrosError] = useState<string | null>(null);
   const [precioManual, setPrecioManual] = useState(false);
   const [ocultoCatalogo, setOcultoCatalogo] = useState(false);
+  const [edicionEspecial, setEdicionEspecial] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);
@@ -150,6 +151,7 @@ export default function LibroModal({ libro }: LibroModalProps) {
     );
     setPrecioManual(esEdicion);
     setOcultoCatalogo(Boolean(libro?.oculto_catalogo));
+    setEdicionEspecial(Boolean(libro?.edicion_especial));
     setImagenFile(null);
     setImagenPreviewUrl(null);
     setImagenBase(libro?.imagen_base || libro?.imagen || "");
@@ -247,6 +249,7 @@ export default function LibroModal({ libro }: LibroModalProps) {
     formData.set("paginas", String(paginasValor));
     formData.set("precio_usd", String(precioValorUsd));
     formData.set("oculto_catalogo", String(ocultoCatalogo));
+    formData.set("edicion_especial", String(edicionEspecial));
     formData.set("imagen_base", imagenBase.trim());
     formData.set("imagen_con_esquineros", imagenEsquineros.trim());
     formData.set("imagen_con_cantos", imagenCantos.trim());
@@ -466,6 +469,25 @@ export default function LibroModal({ libro }: LibroModalProps) {
                     <span className="mt-0.5 block text-xs font-normal text-muted">
                       El libro seguirá disponible para pedidos internos, pero no
                       aparecerá en la tienda ni en recomendaciones.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="rounded-lg border border-line bg-slate-50 px-3 py-2.5">
+                <label className="flex items-start gap-2.5 text-sm font-semibold text-ink">
+                  <input
+                    id="libro-edicion-especial"
+                    type="checkbox"
+                    checked={edicionEspecial}
+                    onChange={(event) => setEdicionEspecial(event.target.checked)}
+                    disabled={guardando}
+                    className="mt-0.5 h-4 w-4 accent-brand"
+                  />
+                  <span>
+                    Edición especial
+                    <span className="mt-0.5 block text-xs font-normal text-muted">
+                      Se mostrará en la sección &quot;Ediciones especiales&quot; del catálogo público.
                     </span>
                   </span>
                 </label>

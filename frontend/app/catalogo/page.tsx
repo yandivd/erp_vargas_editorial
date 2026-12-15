@@ -96,6 +96,10 @@ export default function CatalogoPage() {
   const [masVendidos, setMasVendidos] = useState<LibroPublico[]>([]);
   const [loadingVendidos, setLoadingVendidos] = useState(true);
 
+  // Ediciones especiales
+  const [edicionesEspeciales, setEdicionesEspeciales] = useState<LibroPublico[]>([]);
+  const [loadingEspeciales, setLoadingEspeciales] = useState(true);
+
   // Todos los libros (aleatorio + búsqueda + infinite scroll)
   const [books, setBooks] = useState<LibroPublico[]>([]);
   const [appliedQuery, setAppliedQuery] = useState("");
@@ -212,6 +216,30 @@ export default function CatalogoPage() {
         if (!cancelado) setMasVendidos([]);
       } finally {
         if (!cancelado) setLoadingVendidos(false);
+      }
+    }
+    cargar();
+    return () => { cancelado = true; controller.abort(); };
+  }, []);
+
+  // Ediciones especiales
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelado = false;
+    async function cargar() {
+      setLoadingEspeciales(true);
+      try {
+        const res = await fetchCatalogoPage({
+          page: 1,
+          perPage: 10,
+          edicionEspecial: true,
+          signal: controller.signal,
+        });
+        if (!cancelado) setEdicionesEspeciales(res.books);
+      } catch {
+        if (!cancelado) setEdicionesEspeciales([]);
+      } finally {
+        if (!cancelado) setLoadingEspeciales(false);
       }
     }
     cargar();
@@ -461,7 +489,30 @@ export default function CatalogoPage() {
               )}
             </section>
 
-            {/* Sección 3: Todos los libros */}
+            {/* Sección 3: Ediciones especiales */}
+            {loadingEspeciales || edicionesEspeciales.length > 0 ? (
+              <section className="rounded-2xl border border-white/10 bg-slate-900/70 p-4 shadow-2xl shadow-black/30 backdrop-blur md:p-6">
+                <div className="mb-4">
+                  <h2 className="text-xl font-extrabold text-amber-100">Ediciones especiales</h2>
+                  <p className="mt-1 text-sm text-slate-400">Títulos con acabados y detalles exclusivos.</p>
+                </div>
+                {loadingEspeciales ? (
+                  <div className="flex items-center gap-2 py-8 text-sm text-slate-400"><Loader2 className="h-4 w-4 animate-spin" />Cargando ediciones especiales...</div>
+                ) : (
+                  <AutoCarousel itemCount={edicionesEspeciales.length} ariaLabel="Ediciones especiales">
+                    <div className="flex gap-3 sm:gap-4" style={{ minWidth: "max-content" }}>
+                      {edicionesEspeciales.map((libro) => (
+                        <div key={libro.id} className="w-[220px] shrink-0 snap-start sm:w-[260px] lg:w-[280px]">
+                          <ShopBookCard libro={libro} favorito={favoritosSet.has(libro.id)} onToggleFavorito={handleToggleFavorito} href={`/catalogo/${libro.id}`} onIrAlCarrito={() => setCarritoAbierto(true)} />
+                        </div>
+                      ))}
+                    </div>
+                  </AutoCarousel>
+                )}
+              </section>
+            ) : null}
+
+            {/* Sección 4: Todos los libros */}
             <BookCatalog
               books={books}
               query={query}
