@@ -1917,6 +1917,12 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                 | Q(estado__nombre__in=ESTADOS_NO_TALLER)
             )
 
+        acabado = self.request.query_params.get('acabado', '').strip().lower()
+        if acabado == 'cantos':
+            queryset = queryset.filter(lleva_cantos_tintados=True)
+        elif acabado == 'esquineros':
+            queryset = queryset.filter(lleva_esquineros=True)
+
         search = self.request.query_params.get('search', '').strip()
         if search:
             termino = normalizar_busqueda(search)

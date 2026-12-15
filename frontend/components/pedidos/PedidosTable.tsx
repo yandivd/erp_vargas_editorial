@@ -528,9 +528,18 @@ export default function PedidosTable({
                     </Link>
                   </td>
                   <td className={tdClass}>
-                    <div className="font-semibold text-ink">
-                      {pedido.cliente_nombre}
-                    </div>
+                    {pedido.cliente_id ? (
+                      <Link
+                        href={`/clientes/${pedido.cliente_id}`}
+                        className="font-semibold text-ink hover:text-brand hover:underline"
+                      >
+                        {pedido.cliente_nombre}
+                      </Link>
+                    ) : (
+                      <div className="font-semibold text-ink">
+                        {pedido.cliente_nombre}
+                      </div>
+                    )}
                   </td>
                   <td className={tdClass}>
                     <div className="text-sm text-ink">{ubicacion || "—"}</div>

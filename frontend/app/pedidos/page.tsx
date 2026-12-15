@@ -28,6 +28,7 @@ type PageProps = {
     orden?: string;
     estancados?: string;
     por_confirmar?: string;
+    acabado?: string;
   }>;
 };
 
@@ -38,6 +39,7 @@ type PedidosContentProps = {
   orden: string;
   estancados: boolean;
   porConfirmar: boolean;
+  acabado: string;
   page: number;
 };
 
@@ -52,6 +54,8 @@ export default async function PedidosPage({ searchParams }: PageProps) {
     ? params.en_taller !== "false" && params.en_taller !== "0"
     : !estancados && !porConfirmar;
   const orden = (params.orden ?? "").trim();
+  const acabadoRaw = (params.acabado ?? "").trim().toLowerCase();
+  const acabado = acabadoRaw === "cantos" || acabadoRaw === "esquineros" ? acabadoRaw : "";
   const parsedPage = Number(params.page ?? "1");
   const page =
     Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
@@ -65,6 +69,7 @@ export default async function PedidosPage({ searchParams }: PageProps) {
         orden={orden}
         estancados={estancados}
         porConfirmar={porConfirmar}
+        acabado={acabado}
       />
 
       {estancados ? (
@@ -93,6 +98,7 @@ export default async function PedidosPage({ searchParams }: PageProps) {
           orden={orden}
           estancados={estancados}
           porConfirmar={porConfirmar}
+          acabado={acabado}
           page={page}
         />
       </Suspense>
@@ -107,6 +113,7 @@ async function PedidosContent({
   orden,
   estancados,
   porConfirmar,
+  acabado,
   page,
 }: PedidosContentProps) {
   const query = new URLSearchParams();
@@ -128,6 +135,9 @@ async function PedidosContent({
   }
   if (orden) {
     query.set("orden", orden);
+  }
+  if (acabado) {
+    query.set("acabado", acabado);
   }
 
   const [estados, pedidosResult] = await Promise.all([
@@ -163,21 +173,6 @@ async function PedidosContent({
 
   return (
     <>
-      {typeof pagination?.count === "number" ? (
-        <div className="mb-4 flex justify-end">
-          <div className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-muted">
-            <span className="font-bold text-ink">{pagination.count}</span>{" "}
-            {porConfirmar
-              ? "por confirmar"
-              : estancados
-                ? "pedidos estancados"
-                : enTaller
-                  ? "en taller"
-                  : `resultado${pagination.count === 1 ? "" : "s"}`}
-          </div>
-        </div>
-      ) : null}
-
       <PedidosFilters
         estados={estados}
         initialSearch={search}
@@ -186,6 +181,7 @@ async function PedidosContent({
         initialOrden={orden}
         estancados={estancados}
         porConfirmar={porConfirmar}
+        initialAcabado={acabado}
       />
 
       <section className="rounded-xl border border-line bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.02)] md:p-6">
@@ -224,11 +220,27 @@ async function PedidosContent({
                 orden={orden}
                 estancados={estancados}
                 porConfirmar={porConfirmar}
+                acabado={acabado}
               />
             ) : null}
           </>
         )}
       </section>
+
+      {typeof pagination?.count === "number" ? (
+        <div className="mt-4 flex justify-end">
+          <div className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-muted">
+            <span className="font-bold text-ink">{pagination.count}</span>{" "}
+            {porConfirmar
+              ? "por confirmar"
+              : estancados
+                ? "pedidos estancados"
+                : enTaller
+                  ? "en taller"
+                  : `resultado${pagination.count === 1 ? "" : "s"}`}
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -273,12 +285,14 @@ function ViewTabs({
   orden,
   estancados,
   porConfirmar,
+  acabado = "",
 }: {
   enTaller: boolean;
   search: string;
   orden: string;
   estancados: boolean;
   porConfirmar: boolean;
+  acabado?: string;
 }) {
   const params = new URLSearchParams();
   if (search) {
@@ -289,6 +303,9 @@ function ViewTabs({
   }
   if (estancados) {
     params.set("estancados", "true");
+  }
+  if (acabado) {
+    params.set("acabado", acabado);
   }
 
   const tallerParams = new URLSearchParams(params);

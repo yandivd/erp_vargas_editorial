@@ -17,6 +17,7 @@ type PedidosFiltersProps = {
   initialOrden: string;
   estancados: boolean;
   porConfirmar?: boolean;
+  initialAcabado?: string;
 };
 
 export default function PedidosFilters({
@@ -27,11 +28,13 @@ export default function PedidosFilters({
   initialOrden,
   estancados,
   porConfirmar = false,
+  initialAcabado = "",
 }: PedidosFiltersProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [search, setSearch] = useState(initialSearch);
   const [estado, setEstado] = useState(initialEstado);
+  const [acabado, setAcabado] = useState(initialAcabado);
   const [isPending, startTransition] = useTransition();
 
   const estadosVisibles = enTaller
@@ -44,6 +47,7 @@ export default function PedidosFilters({
     nextSearch: string,
     nextEstado: string,
     nextOrden = "",
+    nextAcabado = "",
   ) {
     const params = new URLSearchParams();
 
@@ -52,6 +56,9 @@ export default function PedidosFilters({
     }
     if (nextEstado && !porConfirmar) {
       params.set("estado", nextEstado);
+    }
+    if (nextAcabado) {
+      params.set("acabado", nextAcabado);
     }
     params.set("en_taller", enTaller ? "true" : "false");
     if (estancados) {
@@ -72,16 +79,17 @@ export default function PedidosFilters({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    applyFilters(search, estado, initialOrden);
+    applyFilters(search, estado, initialOrden, acabado);
   }
 
   function handleClear() {
     setSearch("");
     setEstado("");
-    applyFilters("", "", initialOrden);
+    setAcabado("");
+    applyFilters("", "", initialOrden, "");
   }
 
-  const hasFilters = Boolean(initialSearch || initialEstado);
+  const hasFilters = Boolean(initialSearch || initialEstado || initialAcabado);
 
   return (
     <form
@@ -143,6 +151,31 @@ export default function PedidosFilters({
           </div>
         </div>
 
+        <div className="w-full lg:w-56">
+          <label
+            htmlFor="pedido-acabado"
+            className="mb-1.5 block text-[0.7rem] font-bold uppercase tracking-wide text-muted"
+          >
+            Acabado
+          </label>
+          <div className="relative">
+            <SlidersHorizontal
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
+            <select
+              id="pedido-acabado"
+              value={acabado}
+              onChange={(event) => setAcabado(event.target.value)}
+              className="w-full appearance-none rounded-lg border border-line bg-white py-2 pl-9 pr-8 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
+            >
+              <option value="">Todos los acabados</option>
+              <option value="cantos">Cantos pintados</option>
+              <option value="esquineros">Esquineros</option>
+            </select>
+          </div>
+        </div>
+
         <div className="flex gap-2">
           <button
             type="submit"
@@ -152,7 +185,7 @@ export default function PedidosFilters({
             <Search className="h-4 w-4" aria-hidden="true" />
             {isPending ? "Buscando..." : "Filtrar"}
           </button>
-          {hasFilters || search || estado ? (
+          {hasFilters || search || estado || acabado ? (
             <button
               type="button"
               onClick={handleClear}
