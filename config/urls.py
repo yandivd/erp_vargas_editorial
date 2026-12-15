@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import include, path, re_path
 from django.views.generic import RedirectView
 from rest_framework import routers
 from pedidos.api import PedidoViewSet
@@ -41,8 +41,8 @@ urlpatterns += [
         RedirectView.as_view(url=settings.FRONTEND_URL, permanent=False),
         name='frontend_redirect',
     ),
-    path(
-        '<path:resto>',
+    re_path(
+        r'^(?P<resto>(?!admin(?:/|$)).+)$',
         RedirectView.as_view(url=settings.FRONTEND_URL, permanent=False),
         name='frontend_redirect_catchall',
     ),
