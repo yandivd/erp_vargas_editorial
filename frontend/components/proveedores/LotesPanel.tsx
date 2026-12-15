@@ -43,10 +43,14 @@ export default function LotesPanel({
 
   const lotes = tab === "abiertos" ? abiertos : pagados;
 
-  function handlePagado(vuelto: number) {
+  function handlePagado(vuelto: number, excedenteSinVuelto = 0) {
     const numero = lotePago?.numero ?? "";
     const detalleVuelto =
-      vuelto > 0 ? ` Vuelto a entregar: ${money(vuelto)}.` : "";
+      vuelto > 0
+        ? excedenteSinVuelto > 0
+          ? ` Sin vuelto: ${money(excedenteSinVuelto)} registrados como gasto.`
+          : ` Vuelto a entregar: ${money(vuelto)}.`
+        : "";
 
     setExito(`Lote ${numero} pagado correctamente.${detalleVuelto}`);
     setLotePago(null);

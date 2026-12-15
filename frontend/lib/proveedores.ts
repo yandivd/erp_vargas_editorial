@@ -89,6 +89,7 @@ export type PagoLoteData = {
   total_pagado: number;
   total_recibido_cup: number;
   vuelto_cup: number;
+  excedente_sin_vuelto_cup?: number;
   tasa_aplicada: number | null;
 };
 
