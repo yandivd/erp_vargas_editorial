@@ -3558,6 +3558,9 @@ def proveedor_lote_pagar(request, lote_id):
             vuelto_cup = Decimal('0')
             tasa_aplicada = None
 
+        sin_vuelto = _es_verdadero(str(request.data.get('sin_vuelto', '')))
+        excedente_cup = vuelto_cup if sin_vuelto else Decimal('0')
+
         ahora = timezone.now()
         movimientos = []
 
@@ -3589,6 +3592,20 @@ def proveedor_lote_pagar(request, lote_id):
                 ]
             )
 
+        if excedente_cup > 0:
+            movimientos.append(MovimientoCaja.objects.create(
+                tipo='EGRESO',
+                categoria='GASTO_OPERATIVO',
+                monto=excedente_cup,
+                metodo=metodo,
+                moneda='CUP',
+                concepto=(
+                    f'Sin vuelto pago proveedor - {lote.proveedor.nombre} '
+                    f'({lote.numero}, pagado ${total_recibido_cup:.2f} de ${total_pendiente:.2f})'
+                )[:200],
+                proveedor=lote.proveedor,
+            ))
+
         lote.estado = 'PAGADO'
         lote.fecha_pago = ahora
         if not lote.fecha_cierre:
@@ -3614,6 +3631,7 @@ def proveedor_lote_pagar(request, lote_id):
                 'total_pagado': float(total_pendiente),
                 'total_recibido_cup': float(total_recibido_cup),
                 'vuelto_cup': float(vuelto_cup),
+                'excedente_sin_vuelto_cup': float(excedente_cup),
                 'tasa_aplicada': (
                     float(tasa_aplicada)
                     if tasa_aplicada is not None

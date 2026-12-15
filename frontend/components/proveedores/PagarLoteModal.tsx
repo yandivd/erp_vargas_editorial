@@ -27,12 +27,13 @@ export default function PagarLoteModal({
 }: {
   lote: LoteServicio;
   onClose: () => void;
-  onPagado: (vuelto: number) => void;
+  onPagado: (vuelto: number, excedenteSinVuelto?: number) => void;
 }) {
   const total = Number(lote.total_pendiente ?? 0);
   const [montoCup, setMontoCup] = useState("");
   const [montoUsd, setMontoUsd] = useState("");
   const [metodoPago, setMetodoPago] = useState("EFECTIVO");
+  const [sinVuelto, setSinVuelto] = useState(false);
   const [tasaCambio, setTasaCambio] = useState<number | null>(null);
   const [tasaLoading, setTasaLoading] = useState(true);
   const [tasaError, setTasaError] = useState<string | null>(null);
@@ -171,11 +172,15 @@ export default function PagarLoteModal({
             monto_usd: montoUsdNumero,
             tasa_aplicada: usaUsd ? tasaCambio : null,
             metodo: metodoPago,
+            sin_vuelto: sinVuelto && vueltoCup > 0,
           }),
         },
       );
 
-      onPagado(Number(data.vuelto_cup ?? 0));
+      onPagado(
+        Number(data.vuelto_cup ?? 0),
+        Number(data.excedente_sin_vuelto_cup ?? 0),
+      );
     } catch (requestError) {
       setPagoError(
         requestError instanceof Error
@@ -357,14 +362,26 @@ export default function PagarLoteModal({
           </div>
 
           {vueltoCup > 0 ? (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-800">
-              <AlertCircle
-                className="mt-0.5 h-4 w-4 shrink-0"
-                aria-hidden="true"
-              />
-              <span>
-                Vuelto a entregar: <strong>{money(vueltoCup)} CUP</strong>
-              </span>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-800">
+              <div className="flex items-start gap-2">
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>
+                  Vuelto a entregar: <strong>{money(vueltoCup)} CUP</strong>
+                </span>
+              </div>
+              <label className="mt-2 flex cursor-pointer items-center gap-2 pl-6 text-amber-900">
+                <input
+                  type="checkbox"
+                  checked={sinVuelto}
+                  onChange={(event) => setSinVuelto(event.target.checked)}
+                  disabled={pagoLoading}
+                  className="h-4 w-4 rounded border-amber-400 accent-amber-600"
+                />
+                <span>No me dio vuelto (registrar como gasto)</span>
+              </label>
             </div>
           ) : null}
 
