@@ -10,6 +10,7 @@ export type Libro = {
   precio_cup_referencia?: string | number | null;
   disponible?: boolean;
   oculto_catalogo?: boolean;
+  edicion_especial?: boolean;
   imagen: string | null;
   imagen_base?: string | null;
   imagen_con_esquineros?: string | null;

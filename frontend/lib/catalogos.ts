@@ -16,6 +16,7 @@ export type LibroPublico = {
   imagen_con_cantos?: string | null;
   disponible: boolean;
   descuento?: boolean | number | null;
+  edicion_especial?: boolean;
 };
 
 export type CatalogoPage = {
@@ -29,6 +30,7 @@ type FetchCatalogoPageOptions = {
   query?: string;
   ordering?: "random" | "-ventas";
   seed?: string;
+  edicionEspecial?: boolean;
   signal?: AbortSignal;
 };
 
@@ -51,6 +53,7 @@ export async function fetchCatalogoPage({
   query,
   ordering,
   seed,
+  edicionEspecial,
   signal,
 }: FetchCatalogoPageOptions): Promise<CatalogoPage> {
   const params = new URLSearchParams({
@@ -67,6 +70,9 @@ export async function fetchCatalogoPage({
   }
   if (seed) {
     params.set("seed", seed);
+  }
+  if (edicionEspecial) {
+    params.set("edicion_especial", "1");
   }
 
   const response = await fetch(`/api/catalogo?${params.toString()}`, {
