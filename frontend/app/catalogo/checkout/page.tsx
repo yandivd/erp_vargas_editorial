@@ -281,7 +281,7 @@ export default function CheckoutPage() {
         setLibros(mapa);
       } catch (requestError: unknown) {
         if (cancelado || controller.signal.aborted) return;
-        setError(requestError instanceof Error ? requestError.message : "No se pudieron cargar los libros del carrito.");
+        setError(requestError instanceof Error ? requestError.message : "No se pudieron cargar los libros de la cesta.");
       } finally {
         if (!cancelado) setCargando(false);
       }
@@ -407,10 +407,10 @@ export default function CheckoutPage() {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pasoActual < 4) { irSiguiente(); return; }
-    if (items.length === 0) { setFormError("Tu carrito está vacío."); return; }
+    if (items.length === 0) { setFormError("Tu cesta está vacía."); return; }
     if (cargando) { setFormError("Espera a que terminemos de cargar los libros."); return; }
-    if (faltanLibros) { setFormError("No pudimos cargar todos los libros del carrito. Vuelve a intentarlo."); return; }
-    if (hayNoDisponibles) { setFormError("Algunos libros están agotados. Vuelve al carrito y quítalos para continuar."); return; }
+    if (faltanLibros) { setFormError("No pudimos cargar todos los libros de la cesta. Vuelve a intentarlo."); return; }
+    if (hayNoDisponibles) { setFormError("Algunos libros están agotados. Vuelve a la cesta y quítalos para continuar."); return; }
     const err1 = validarPaso1();
     const err2 = validarPaso2();
     if (err1) { setPasoActual(1); setFormError(err1); return; }
@@ -553,7 +553,7 @@ export default function CheckoutPage() {
           {items.length === 0 && !enviado ? (
             <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center shadow-sm">
               <ShoppingCart className="mx-auto mb-3 h-10 w-10 text-slate-300" />
-              <p className="font-semibold text-ink">Tu carrito está vacío.</p>
+              <p className="font-semibold text-ink">Tu cesta está vacía.</p>
               <p className="mt-1 text-sm text-muted">Agrega libros antes de confirmar el pedido.</p>
               <Link href="/catalogo" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Ir al catálogo
@@ -890,9 +890,9 @@ export default function CheckoutPage() {
                   <h2 className="text-lg font-extrabold text-ink">Resumen del pedido</h2>
                   <div className="mt-4 space-y-3">
                     {cargando ? (
-                      <div className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" />Cargando carrito...</div>
+                      <div className="flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin" />Cargando cesta...</div>
                     ) : items.length === 0 ? (
-                      <p className="text-sm text-muted">No hay libros en el carrito.</p>
+                      <p className="text-sm text-muted">No hay libros en la cesta.</p>
                     ) : (
                       items.map((item) => {
                         const libro = libros[item.libroId];
@@ -932,8 +932,8 @@ export default function CheckoutPage() {
                     <p className="mt-1 text-xs text-violet-700/80">50% de los libros. La mensajería se paga en la entrega.</p>
                   </div>
 
-                  {faltanLibros && !cargando ? <p className="mt-3 text-sm text-red-700">Algunos libros no se pudieron cargar. Vuelve al carrito.</p> : null}
-                  {hayNoDisponibles && !cargando ? <p className="mt-3 text-sm text-amber-700">Hay libros agotados. Vuelve al carrito y quítalos.</p> : null}
+                  {faltanLibros && !cargando ? <p className="mt-3 text-sm text-red-700">Algunos libros no se pudieron cargar. Vuelve a la cesta.</p> : null}
+                  {hayNoDisponibles && !cargando ? <p className="mt-3 text-sm text-amber-700">Hay libros agotados. Vuelve a la cesta y quítalos.</p> : null}
                 </section>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

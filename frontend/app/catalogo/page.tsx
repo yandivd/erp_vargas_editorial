@@ -40,7 +40,7 @@ export default function CatalogoPage() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const [tab, setTab] = useState<TabId>(tabParam === "favoritos" ? "favoritos" : "catalogo");
-  const [carritoAbierto, setCarritoAbierto] = useState(tabParam === "carrito" || searchParams.get("carrito") === "1");
+  const [carritoAbierto, setCarritoAbierto] = useState(tabParam === "carrito" || tabParam === "cesta" || searchParams.get("carrito") === "1" || searchParams.get("cesta") === "1");
   const [tema, setTema] = useState<TemaDecoracion>("navidad");
   const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
   const [banners, setBanners] = useState<BannerPublico[]>([]);
@@ -62,7 +62,7 @@ export default function CatalogoPage() {
   useEffect(() => {
     const t = searchParams.get("tab");
     const nextTab = t === "favoritos" || t === "catalogo" ? t : null;
-    const openCart = t === "carrito" || searchParams.get("carrito") === "1";
+    const openCart = t === "carrito" || t === "cesta" || searchParams.get("carrito") === "1" || searchParams.get("cesta") === "1";
     if (!nextTab && !openCart) return;
     queueMicrotask(() => {
       if (nextTab) setTab((prev) => (prev === nextTab ? prev : nextTab));
@@ -116,7 +116,7 @@ export default function CatalogoPage() {
   const requestIdRef = useRef(0);
   const loadingMoreRef = useRef(false);
 
-  // Favoritos/carrito data
+  // Favoritos/cesta data
   const [favoritosLibros, setFavoritosLibros] = useState<LibroPublico[]>([]);
   const [cargandoFavoritos, setCargandoFavoritos] = useState(true);
   const [errorFavoritos, setErrorFavoritos] = useState<string | null>(null);
@@ -352,7 +352,7 @@ export default function CatalogoPage() {
     return () => { cancelado = true; controller.abort(); };
   }, [tab, favoritos]);
 
-  // Carrito data
+  // Cesta data
   useEffect(() => {
     if (!carritoAbierto) return;
     const missing = Array.from(new Set(carrito.map((i) => i.libroId))).filter((id) => !carritoLibros[id]);
@@ -395,7 +395,7 @@ export default function CatalogoPage() {
   }
   function vaciarCarrito() {
     if (carrito.length === 0) return;
-    if (!window.confirm("¿Vaciar todo el carrito?")) return;
+    if (!window.confirm("¿Vaciar toda la cesta?")) return;
     escribirCarrito([]);
   }
 

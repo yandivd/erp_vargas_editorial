@@ -161,7 +161,7 @@ export default function CatalogoNavbar({
       onCarritoClick();
       return;
     }
-    router.push("/catalogo?tab=carrito");
+    router.push("/catalogo?tab=cesta");
   }
 
   function abrirLibro(libro: LibroPublico) {
@@ -294,7 +294,7 @@ export default function CatalogoNavbar({
                 ) : null}
               </span>
               <ShoppingCart className="hidden h-4 w-4 sm:block" aria-hidden="true" />
-              <span className="hidden sm:inline">Carrito</span>
+              <span className="hidden sm:inline">Cesta</span>
             </button>
           </nav>
         </div>

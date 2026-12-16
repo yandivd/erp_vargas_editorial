@@ -129,11 +129,11 @@ export default function CatalogoProductClient({ libro }: Props) {
             Volver a la tienda
           </Link>
           <Link
-            href="/catalogo?tab=carrito"
+            href="/catalogo?tab=cesta"
             className="inline-flex items-center gap-2 rounded-full border border-amber-300/50 bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-500"
           >
             <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-            Carrito {carritoCount > 0 ? `(${carritoCount})` : ""}
+            Cesta {carritoCount > 0 ? `(${carritoCount})` : ""}
           </Link>
         </div>
 
@@ -260,7 +260,7 @@ export default function CatalogoProductClient({ libro }: Props) {
                     className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                   >
                     <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-                    {libro.disponible ? "Agregar al carrito" : "Agotado"}
+                    {libro.disponible ? "Agregar a la cesta" : "Agotado"}
                   </button>
                   <button
                     type="button"
@@ -276,23 +276,23 @@ export default function CatalogoProductClient({ libro }: Props) {
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
                     <p className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700">
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                      Agregado al carrito.
+                      Agregado a la cesta.
                     </p>
                     <Link
-                      href="/catalogo?tab=carrito"
+                      href="/catalogo?tab=cesta"
                       className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
                     >
                       <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-                      Ir al carrito
+                      Ir a la cesta
                     </Link>
                   </div>
                 ) : null}
 
                 <div className="mt-4 border-t border-line pt-3">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted">Tu carrito</p>
-                    <Link href="/catalogo?tab=carrito" className="text-xs font-bold text-brand underline decoration-brand/30 underline-offset-2 hover:text-brand-dark">
-                      Ver carrito ({carritoCount})
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted">Tu cesta</p>
+                    <Link href="/catalogo?tab=cesta" className="text-xs font-bold text-brand underline decoration-brand/30 underline-offset-2 hover:text-brand-dark">
+                      Ver cesta ({carritoCount})
                     </Link>
                   </div>
                   {carrito.length === 0 ? (
