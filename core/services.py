@@ -2842,6 +2842,291 @@ def calcular_materiales_criticos():
     return resultado
 
 
+
+def _indicador_operativo(valor, formula, desglose, estado, notas=None):
+    return {
+        'valor': valor,
+        'formula_explicada': formula,
+        'desglose': desglose,
+        'estado': estado,
+        'notas': notas or [],
+    }
+
+
+def dashboard_control_operativo(desde=None, hasta=None, incluir_historial=False):
+    hoy = timezone.localdate()
+    if not desde and not hasta and not incluir_historial:
+        desde = hoy.replace(day=1)
+        if hoy.month == 12:
+            hasta = hoy.replace(year=hoy.year + 1, month=1, day=1) - timedelta(days=1)
+        else:
+            hasta = hoy.replace(month=hoy.month + 1, day=1) - timedelta(days=1)
+
+    estados_taller = ['Pendiente a impresión', 'Impreso', 'Cosido', 'Pegado', 'Pendiente a Portada', 'Pendiente a Carátula', 'Pendiente a Encuadernado', 'En Stock', 'Listo para Entregar']
+    estados_activos_excluir = ['Entregado', 'Cancelado']
+
+    pedidos_activos = (
+        Pedido.objects.filter(cliente__isnull=False)
+        .exclude(estado__nombre__in=estados_activos_excluir)
+        .select_related('cliente', 'estado', 'libro')
+    )
+    # 1) Pedidos en taller por estado
+    conteo = {e: 0 for e in estados_taller}
+    for row in pedidos_activos.values('estado__nombre').annotate(total=Count('id')):
+        nombre = row['estado__nombre'] or 'Sin estado'
+        conteo[nombre] = row['total']
+        if nombre not in estados_taller:
+            # mantener visibles estados no previstos
+            pass
+    # incluir otros estados activos no listados al final
+    por_estado = []
+    vistos = set()
+    for e in estados_taller:
+        por_estado.append({'estado': e, 'cantidad': int(conteo.get(e, 0))})
+        vistos.add(e)
+    for nombre, cant in conteo.items():
+        if nombre not in vistos:
+            por_estado.append({'estado': nombre, 'cantidad': int(cant)})
+    total_taller = sum(item['cantidad'] for item in por_estado)
+    pedidos_por_estado = _indicador_operativo(
+        {'total': total_taller, 'por_estado': por_estado},
+        "Conteo de pedidos activos (excluye Entregado/Cancelado) agrupados por estado actual.",
+        por_estado,
+        'OK',
+        [f'Total pedidos activos en taller: {total_taller}.'],
+    )
+
+    # 2) Lead time por etapa (HistorialEstado)
+    # calcular duración por estado: desde fecha del historial hasta siguiente historial (o ahora)
+    historial = (
+        HistorialEstado.objects
+        .filter(pedido__cliente__isnull=False)
+        .select_related('pedido', 'estado_nuevo')
+        .order_by('pedido_id', 'fecha', 'id')
+    )
+    by_pedido = {}
+    for h in historial:
+        by_pedido.setdefault(h.pedido_id, []).append(h)
+    ahora = timezone.now()
+    duraciones = {e: [] for e in estados_taller}
+    for pedido_id, items in by_pedido.items():
+        for i, h in enumerate(items):
+            estado_nombre = h.estado_nuevo.nombre if h.estado_nuevo_id else None
+            if not estado_nombre:
+                continue
+            inicio = h.fecha
+            fin = items[i + 1].fecha if i + 1 < len(items) else ahora
+            if not inicio or not fin or fin < inicio:
+                continue
+            dias = (fin - inicio).total_seconds() / 86400.0
+            # solo considerar estados relevantes (taller) y transiciones cerradas o actuales
+            if estado_nombre in duraciones:
+                # para estado actual abierto, cuenta como estimado; igual lo incluimos
+                duraciones.setdefault(estado_nombre, []).append(dias)
+            else:
+                duraciones.setdefault(estado_nombre, []).append(dias)
+    lead_time_detalle = []
+    cuello = None
+    for estado, vals in duraciones.items():
+        if estado in ('Entregado', 'Cancelado'):
+            continue
+        if not vals:
+            continue
+        prom = sum(vals) / len(vals)
+        lead_time_detalle.append({
+            'estado': estado,
+            'promedio_dias': round(prom, 2),
+            'muestras': len(vals),
+        })
+    lead_time_detalle.sort(key=lambda x: x['promedio_dias'], reverse=True)
+    if lead_time_detalle:
+        cuello = lead_time_detalle[0]['estado']
+    tiene_abiertos = any(
+        (items and items[-1].estado_nuevo_id and items[-1].estado_nuevo.nombre not in ('Entregado','Cancelado'))
+        for items in by_pedido.values()
+    )
+    lead_time_estado = 'ESTIMADO' if tiene_abiertos else 'OK'
+    if not lead_time_detalle:
+        lead_time_estado = 'INCOMPLETO'
+    lead_time = _indicador_operativo(
+        {'cuello_botella': cuello, 'por_estado': lead_time_detalle},
+        "Lead time por etapa = promedio (en días) de permanencia en cada estado, calculado desde HistorialEstado (fecha de entrada al estado hasta siguiente cambio; si sigue activo, hasta ahora).",
+        lead_time_detalle,
+        lead_time_estado,
+        ([f'Cuello de botella: {cuello} (mayor promedio).'] if cuello else ['No hay historial suficiente para calcular lead time.']) +
+        (['Incluye estados aún activos (tiempo en curso), por eso se marca ESTIMADO.'] if tiene_abiertos else []),
+    )
+
+    # 3) Pedidos estancados (>5 días sin cambio)
+    estancados = []
+    limite = ahora - timedelta(days=DIAS_ESTANCAMIENTO)
+    for p in pedidos_activos:
+        ultimo = HistorialEstado.objects.filter(pedido=p).order_by('-fecha', '-id').first()
+        fecha_ref = ultimo.fecha if ultimo else p.fecha_pedido
+        if not fecha_ref:
+            continue
+        if fecha_ref <= limite:
+            dias = int((ahora - fecha_ref).total_seconds() / 86400)
+            estancados.append({
+                'pedido_id': p.id,
+                'referencia': p.referencia_externa or f'#{p.id}',
+                'cliente': p.cliente.nombre if p.cliente_id else '',
+                'estado': p.estado.nombre if p.estado_id else '',
+                'dias_en_estado': dias,
+                'desde': timezone.localtime(fecha_ref).date().isoformat() if fecha_ref else None,
+            })
+    estancados.sort(key=lambda x: x['dias_en_estado'], reverse=True)
+    pedidos_estancados = _indicador_operativo(
+        {'cantidad': len(estancados), 'pedidos': estancados[:100]},
+        f"Pedidos estancados = pedidos activos (no Entregado/Cancelado) cuyo último cambio de estado (o fecha de pedido) tiene más de {DIAS_ESTANCAMIENTO} días.",
+        estancados[:100],
+        'OK' if estancados else 'OK',
+        ([f'{len(estancados)} pedido(s) estancado(s).'] if estancados else ['No hay pedidos estancados.']),
+    )
+
+    # 4) Capacidad del taller: promedio libros producidos por semana en últimos 30 días
+    desde_30 = ahora - timedelta(days=30)
+    producidos_qs = HistorialEstado.objects.filter(
+        estado_nuevo__nombre__in=['Listo para Entregar', 'Entregado'],
+        fecha__gte=desde_30,
+        pedido__cliente__isnull=False,
+    ).select_related('pedido')
+    # contar pedidos únicos que llegaron a listo/entregado en 30 días
+    producidos_ids = list(producidos_qs.values_list('pedido_id', flat=True).distinct())
+    # sumar cantidades
+    total_libros = 0
+    for p in Pedido.objects.filter(id__in=producidos_ids):
+        total_libros += int(p.cantidad or 1)
+    semanas_30 = 30.0 / 7.0
+    promedio_semana = (total_libros / semanas_30) if producidos_ids else None
+    cap_estado = 'OK' if producidos_ids else 'INCOMPLETO'
+    cap_notas = [f'Pedidos únicos producidos (llegaron a Listo/Entregado) en últimos 30 días: {len(producidos_ids)}.']
+    if not producidos_ids:
+        cap_notas.append('No hay datos suficientes en los últimos 30 días.')
+    capacidad = _indicador_operativo(
+        {
+            'promedio_libros_semana': round(promedio_semana, 2) if promedio_semana is not None else None,
+            'total_libros_30_dias': total_libros if producidos_ids else None,
+            'pedidos_30_dias': len(producidos_ids),
+        },
+        "Capacidad del taller = total de libros (cantidad) de pedidos que pasaron a 'Listo para Entregar' o 'Entregado' en los últimos 30 días / 4.285 semanas.",
+        [{'pedido_id': pid} for pid in producidos_ids[:100]],
+        cap_estado,
+        cap_notas,
+    )
+
+    # 5) Materiales críticos (Hojas, Tinta, Pegamento, Esquineros)
+    materiales = calcular_materiales_criticos()
+    nombres_objetivo = {
+        'hojas': ['hoja', 'hojas'],
+        'tinta': ['tinta'],
+        'pegamento': ['pegamento'],
+        'esquineros': ['esquinero', 'esquineros'],
+    }
+    criticos = []
+    for key, aliases in nombres_objetivo.items():
+        # buscar en materiales
+        encontrado = None
+        for m in materiales:
+            nombre = str(m.get('material', '')).lower()
+            if any(a in nombre for a in aliases):
+                encontrado = m
+                break
+        if not encontrado:
+            criticos.append({
+                'material': key.capitalize(),
+                'estado': 'INCOMPLETO',
+                'stock_actual': None,
+                'requerido': None,
+                'deficit': None,
+                'nota': 'Material no encontrado en inventario.',
+            })
+            continue
+        stock = float(encontrado.get('stock_actual', 0) or 0)
+        requerido = float(encontrado.get('cantidad_necesaria', 0) or 0)
+        deficit = max(0.0, requerido - stock)
+        if requerido <= 0:
+            sem = 'OK'
+        elif stock <= 0 and requerido > 0:
+            sem = 'CRITICO'
+        elif deficit > 0:
+            sem = 'ALERTA'
+        else:
+            sem = 'OK'
+        criticos.append({
+            'material': encontrado.get('material') or key.capitalize(),
+            'estado': sem,
+            'stock_actual': stock,
+            'requerido': requerido,
+            'deficit': round(deficit, 2),
+            'unidad': encontrado.get('unidad', ''),
+        })
+    # estado global (semaforo operativo) + estado indicador regla 5
+    sem_general = 'OK'
+    if any(c['estado'] == 'CRITICO' for c in criticos):
+        sem_general = 'CRITICO'
+    elif any(c['estado'] == 'ALERTA' for c in criticos):
+        sem_general = 'ALERTA'
+    elif any(c['estado'] == 'INCOMPLETO' for c in criticos):
+        sem_general = 'INCOMPLETO'
+    mat_estado = 'INCOMPLETO' if sem_general == 'INCOMPLETO' else 'OK'
+    materiales_criticos_ind = _indicador_operativo(
+        {'estado_general': sem_general, 'materiales': criticos},
+        "Materiales críticos: compara stock actual vs. requerimiento estimado para pedidos activos (calcular_materiales_criticos). Semáforo: CRITICO/ALERTA/OK.",
+        criticos,
+        mat_estado,
+        [c.get('nota') for c in criticos if c.get('nota')] or [f'Semáforo general: {sem_general}.'],
+    )
+
+    # 6) Cumplimiento de entrega
+    entregas_qs = Pedido.objects.filter(
+        cliente__isnull=False,
+        estado__nombre='Entregado',
+        fecha_entrega_real__isnull=False,
+    ).exclude(fecha_entrega_prometida__isnull=True)
+    if desde:
+        entregas_qs = entregas_qs.filter(fecha_entrega_real__date__gte=desde)
+    if hasta:
+        entregas_qs = entregas_qs.filter(fecha_entrega_real__date__lte=hasta)
+    total_entregas = entregas_qs.count()
+    cumplidas = 0
+    detalle_cumpl = []
+    for p in entregas_qs.select_related('cliente').order_by('-fecha_entrega_real')[:200]:
+        ok = p.fecha_entrega_real.date() <= p.fecha_entrega_prometida
+        if ok:
+            cumplidas += 1
+        detalle_cumpl.append({
+            'pedido_id': p.id,
+            'referencia': p.referencia_externa or f'#{p.id}',
+            'cliente': p.cliente.nombre if p.cliente_id else '',
+            'fecha_prometida': p.fecha_entrega_prometida.isoformat() if p.fecha_entrega_prometida else None,
+            'fecha_entrega_real': timezone.localtime(p.fecha_entrega_real).date().isoformat() if p.fecha_entrega_real else None,
+            'cumplida': ok,
+        })
+    porcentaje = (cumplidas / total_entregas * 100.0) if total_entregas > 0 else None
+    cumplimiento = _indicador_operativo(
+        {'porcentaje': round(porcentaje, 2) if porcentaje is not None else None, 'cumplidas': cumplidas, 'total': total_entregas},
+        "Cumplimiento de entrega (%) = pedidos entregados con fecha_entrega_real <= fecha_entrega_prometida / total entregados con fecha prometida * 100.",
+        detalle_cumpl,
+        'OK' if total_entregas > 0 else 'INCOMPLETO',
+        ([] if total_entregas > 0 else ['No hay entregas con fecha prometida en el período.']),
+    )
+
+    return {
+        'meta': {
+            'desde': desde.isoformat() if desde else '',
+            'hasta': hasta.isoformat() if hasta else '',
+            'modo': 'global' if incluir_historial and not desde and not hasta else 'personalizado',
+            'fecha_actualizacion': timezone.localtime().isoformat(),
+        },
+        'pedidos_en_taller': pedidos_por_estado,
+        'cuello_botella': lead_time,
+        'pedidos_estancados': pedidos_estancados,
+        'capacidad_taller': capacidad,
+        'materiales_criticos': materiales_criticos_ind,
+        'cumplimiento_entrega': cumplimiento,
+    }
+
 def dashboard_produccion(desde=None, hasta=None):
     pedidos = Pedido.objects.filter(cliente__isnull=False, es_historico=False)
     if desde:

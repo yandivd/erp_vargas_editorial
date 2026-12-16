@@ -548,7 +548,7 @@ export default function ConfiguracionClient() {
       {!cargando && seccion === "acabados" ? (
         <section className="max-w-xl rounded-xl border border-line bg-white p-4 shadow-sm md:p-6">
           <h2 className="mb-2 text-lg font-bold text-ink">Acabados del catálogo</h2>
-          <p className="mb-4 text-sm text-muted">Si deshabilitas una opción, el cliente no podrá seleccionarla en el carrito.</p>
+          <p className="mb-4 text-sm text-muted">Si deshabilitas una opción, el cliente no podrá seleccionarla en la cesta.</p>
           <div className="space-y-3">
             <label className="flex items-center gap-3 rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink">
               <input

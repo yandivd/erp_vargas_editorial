@@ -65,7 +65,7 @@ export default function ShopBookCard({
       escribirCarrito([...carrito, item]);
     }
 
-    setMensaje("Agregado al carrito.");
+    setMensaje("Agregado a la cesta.");
   }
 
   async function handleCompartir(event: MouseEvent<HTMLButtonElement>) {
@@ -198,21 +198,21 @@ export default function ShopBookCard({
           className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-800 shadow-sm sm:text-xs"
         >
           <span>{mensaje}</span>
-          {mensaje === "Agregado al carrito." ? (
+          {mensaje === "Agregado a la cesta." ? (
             onIrAlCarrito ? (
               <button
                 type="button"
                 onClick={onIrAlCarrito}
                 className="shrink-0 cursor-pointer rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white transition hover:bg-emerald-700 sm:text-[11px]"
               >
-                Ir al carrito
+                Ir a la cesta
               </button>
             ) : (
               <Link
-                href="/catalogo?tab=carrito"
+                href="/catalogo?tab=cesta"
                 className="shrink-0 cursor-pointer rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white transition hover:bg-emerald-700 sm:text-[11px]"
               >
-                Ir al carrito
+                Ir a la cesta
               </Link>
             )
           ) : null}
@@ -238,8 +238,8 @@ export default function ShopBookCard({
           onClick={handleAgregarCarrito}
           disabled={!libro.disponible}
           className={botonAccion}
-          aria-label="Agregar al carrito"
-          title={libro.disponible ? "Agregar al carrito" : "Libro agotado"}
+          aria-label="Agregar a la cesta"
+          title={libro.disponible ? "Agregar a la cesta" : "Libro agotado"}
         >
           <span className="relative block">
             <ShoppingCart className={`${iconoAccion} text-emerald-600`} aria-hidden="true" />

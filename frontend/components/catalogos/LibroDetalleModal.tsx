@@ -291,7 +291,7 @@ export default function LibroDetalleModal({
                   className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                 >
                   <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-                  {libro.disponible ? "Agregar al carrito" : "Agotado"}
+                  {libro.disponible ? "Agregar a la cesta" : "Agotado"}
                 </button>
                 <button
                   type="button"
@@ -312,7 +312,7 @@ export default function LibroDetalleModal({
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
                   <p className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700">
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    Agregado al carrito.
+                    Agregado a la cesta.
                   </p>
                   <button
                     type="button"
@@ -320,7 +320,7 @@ export default function LibroDetalleModal({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
                   >
                     <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-                    Ir al carrito
+                    Ir a la cesta
                   </button>
                 </div>
               ) : null}
