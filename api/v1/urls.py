@@ -48,6 +48,7 @@ urlpatterns = [
     path('oficina/chat/', views.oficina_chat, name='oficina_chat'),
     path('dashboard/', views.dashboard, name='dashboard'),
     path('dashboard/control-financiero/', views.dashboard_control_financiero_view, name='dashboard_control_financiero'),
+    path('dashboard/control-operativo/', views.dashboard_control_operativo_view, name='dashboard_control_operativo'),
     path('dashboard/resumen/', views.dashboard, {'tab': 'resumen'}, name='dashboard_resumen'),
     path('dashboard/finanzas/', views.dashboard, {'tab': 'finanzas'}, name='dashboard_finanzas'),
     path(

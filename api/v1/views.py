@@ -59,6 +59,7 @@ from core.services import (
     ServicioUtilidadRetirable,
     total_para_kpi,
     dashboard_control_financiero,
+    dashboard_control_operativo,
     normalizar_periodo,
 )
 from empleados.models import Empleado, PagoNomina
@@ -372,6 +373,29 @@ def tarjeta_qr(request):
 @permission_classes([IsAuthenticated])
 def materiales_criticos(request):
     return Response({'ok': True, 'data': calcular_materiales_criticos()})
+
+
+@api_view(['GET'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def dashboard_control_operativo_view(request):
+    desde_raw = request.GET.get('desde', '')
+    hasta_raw = request.GET.get('hasta', '')
+    modo_raw = request.GET.get('modo', '')
+    if not desde_raw and not hasta_raw and not modo_raw:
+        modo_raw = 'mensual'
+    desde, hasta, modo = normalizar_periodo(desde_raw, hasta_raw, modo_raw)
+    incluir_historial = str(request.GET.get('incluir_historial', '')).lower() in ('1', 'true', 'yes', 'si', 'sí')
+    if modo == 'global':
+        incluir_historial = True
+    data = dashboard_control_operativo(desde, hasta, incluir_historial=incluir_historial)
+    data.setdefault('meta', {})
+    data['meta'].update({
+        'desde': desde.isoformat() if desde else '',
+        'hasta': hasta.isoformat() if hasta else '',
+        'modo': modo,
+    })
+    return Response({'ok': True, 'data': data})
 
 
 @api_view(['GET'])

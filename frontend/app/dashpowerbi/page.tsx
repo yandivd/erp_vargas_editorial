@@ -6,15 +6,14 @@ import { useEffect, useState } from "react";
 import Skeleton from "@/components/ui/Skeleton";
 import { apiFetch } from "@/lib/api";
 import type { DashboardControlFinanciero } from "@/lib/dashboard";
+import type { DashboardControlOperativo } from "@/components/dashboard/ControlOperativoTab";
 
-const ControlFinancieroTab = dynamic(
-  () => import("@/components/dashboard/ControlFinancieroTab"),
-  { ssr: false, loading: () => <Loading /> },
-);
+const ControlFinancieroTab = dynamic(() => import("@/components/dashboard/ControlFinancieroTab"), { ssr: false, loading: () => <Loading /> });
+const ControlOperativoTab = dynamic(() => import("@/components/dashboard/ControlOperativoTab"), { ssr: false, loading: () => <Loading /> });
 
 function Loading() {
   return (
-    <div role="status" aria-label="Cargando control financiero">
+    <div role="status" aria-label="Cargando">
       <div className="mb-4 grid gap-3 md:grid-cols-4">
         {Array.from({ length: 4 }, (_, i) => (
           <div key={i} className="rounded-xl border border-line bg-white p-5">
@@ -36,39 +35,52 @@ function Loading() {
   );
 }
 
+type Tab = "control_financiero" | "control_operativo";
+
 export default function DashPowerBIPage() {
-  const [data, setData] = useState<DashboardControlFinanciero | null>(null);
+  const [tab, setTab] = useState<Tab>("control_financiero");
+  const [fin, setFin] = useState<DashboardControlFinanciero | null>(null);
+  const [op, setOp] = useState<DashboardControlOperativo | null>(null);
   const [error, setError] = useState("");
-  const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
     let activo = true;
-    apiFetch<DashboardControlFinanciero>("dashboard/control-financiero/?modo=anual")
+    const endpoint = tab === "control_financiero" ? "dashboard/control-financiero/?modo=anual" : "dashboard/control-operativo/?modo=anual";
+    apiFetch<DashboardControlFinanciero | DashboardControlOperativo>(endpoint)
       .then((valor) => {
-        if (activo) setData(valor);
+        if (!activo) return;
+        if (tab === "control_financiero") setFin(valor as DashboardControlFinanciero);
+        else setOp(valor as DashboardControlOperativo);
       })
       .catch((e: unknown) => {
-        if (activo) setError(e instanceof Error ? e.message : "No se pudo cargar el control financiero.");
-      })
-      .finally(() => {
-        if (activo) setCargando(false);
+        if (activo) setError(e instanceof Error ? e.message : "No se pudo cargar el dashboard.");
       });
-    return () => {
-      activo = false;
-    };
-  }, []);
+    return () => { activo = false; };
+  }, [tab]);
+
+  const data = tab === "control_financiero" ? fin : op;
+  const cargando = !data && !error;
 
   return (
     <div className="mx-auto max-w-7xl">
-      <div className="mb-6">
-        <h1 className="flex items-center gap-2.5 text-2xl font-extrabold text-ink">
-          <BarChart3 className="h-7 w-7 text-brand" aria-hidden="true" />
-          DashPowerBI
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          Control financiero: liquidez y rentabilidad (devengado).
-        </p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2.5 text-2xl font-extrabold text-ink">
+            <BarChart3 className="h-7 w-7 text-brand" aria-hidden="true" />
+            DashPowerBI
+          </h1>
+          <p className="mt-1 text-sm text-muted">Dashboard ejecutivo: Control Financiero y Control Operativo.</p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => { setError(""); setTab("control_financiero"); }} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "control_financiero" ? "bg-brand text-white" : "border border-black/[0.08] bg-white text-muted hover:text-ink"}`}>
+            Control Financiero
+          </button>
+          <button type="button" onClick={() => { setError(""); setTab("control_operativo"); }} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "control_operativo" ? "bg-brand text-white" : "border border-black/[0.08] bg-white text-muted hover:text-ink"}`}>
+            Control Operativo
+          </button>
+        </div>
       </div>
+
       {cargando ? (
         <Loading />
       ) : error || !data ? (
@@ -79,8 +91,10 @@ export default function DashPowerBIPage() {
             <div>{error}</div>
           </div>
         </div>
+      ) : tab === "control_financiero" ? (
+        <ControlFinancieroTab data={data as DashboardControlFinanciero} />
       ) : (
-        <ControlFinancieroTab data={data} />
+        <ControlOperativoTab data={data as DashboardControlOperativo} />
       )}
     </div>
   );
