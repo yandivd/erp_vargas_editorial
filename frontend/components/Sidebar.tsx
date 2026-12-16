@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import {
   ArrowRightLeft,
   Book,
+  BarChart3,
   BookOpen,
   Gift,
   HandCoins,
@@ -59,6 +60,7 @@ const sections: NavSection[] = [
   {
     items: [
       { href: "/", label: "Dashboard", icon: LayoutGrid },
+      { href: "/dashpowerbi", label: "DashPowerBI", icon: BarChart3 },
       { href: "/oficina", label: "Oficina Virtual", icon: Sparkles },
       { href: "/pedidos?en_taller=true", label: "Pedidos (Taller)", icon: BookOpen },
       { href: "/tienda", label: "Tienda", icon: Store },
