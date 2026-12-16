@@ -168,7 +168,9 @@ def _nombre_por_grupo(grupos, fallback=''):
 
 
 def _es_verdadero(value):
-    return value.strip().lower() in ('1', 'true', 'yes', 'si', 'sí')
+    if value is None:
+        return False
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'si', 'sí')
 
 
 def _mes_actual_texto():
