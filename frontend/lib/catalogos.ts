@@ -58,7 +58,7 @@ export async function fetchCatalogoPage({
 }: FetchCatalogoPageOptions): Promise<CatalogoPage> {
   const params = new URLSearchParams({
     page: String(page),
-    perPage: String(perPage),
+    per_page: String(perPage),
   });
   const normalizedQuery = query?.trim();
 
