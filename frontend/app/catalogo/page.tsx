@@ -455,16 +455,6 @@ export default function CatalogoPage() {
               )}
             </section>
 
-            <div className="overflow-hidden rounded-2xl border border-amber-300/20 shadow-2xl shadow-black/30">
-              <Image
-                src="/img/catalogo/banner-1.png"
-                alt="Banner Vargas Editorial"
-                width={1921}
-                height={721}
-                className="h-auto w-full object-cover"
-                sizes="(max-width: 1280px) 100vw, 1280px"
-              />
-            </div>
 
             {/* Sección 2: Más vendidos */}
             <section className="rounded-2xl border border-white/10 bg-slate-900/70 p-4 shadow-2xl shadow-black/30 backdrop-blur md:p-6">
@@ -490,7 +480,7 @@ export default function CatalogoPage() {
             </section>
 
             {/* Sección 3: Ediciones especiales */}
-            {loadingEspeciales || edicionesEspeciales.length > 0 ? (
+            {!loadingEspeciales && edicionesEspeciales.length > 0 ? (
               <section className="rounded-2xl border border-white/10 bg-slate-900/70 p-4 shadow-2xl shadow-black/30 backdrop-blur md:p-6">
                 <div className="mb-4">
                   <h2 className="text-xl font-extrabold text-amber-100">Ediciones especiales</h2>

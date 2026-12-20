@@ -22,7 +22,7 @@ export default function CatalogoBanners({ banners }: CatalogoBannersProps) {
     }
     const intervalo = window.setInterval(() => {
       setIndice((valor) => (valor + 1) % activos.length);
-    }, 1500);
+    }, 2500);
     return () => window.clearInterval(intervalo);
   }, [activos.length]);
 
