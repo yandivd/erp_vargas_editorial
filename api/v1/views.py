@@ -465,6 +465,23 @@ def oficina_briefing(request):
     return Response({'ok': True, 'data': agentes})
 
 
+@api_view(['GET'])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated])
+def oficina_informe_lunes(request):
+    from django.core.cache import cache
+    from core.services import generar_informe_lunes
+    informe = cache.get('oficina_informe_lunes_latest')
+    if not informe:
+        try:
+            informe = generar_informe_lunes()
+            cache.set('oficina_informe_lunes_latest', informe, 60 * 60 * 24 * 14)
+        except Exception as error:
+            logger.exception('Error generando informe semanal lunes')
+            return Response({'ok': False, 'error': str(error)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    return Response({'ok': True, 'data': informe})
+
+
 @api_view(['POST'])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAuthenticated])

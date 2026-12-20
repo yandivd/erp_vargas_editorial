@@ -46,6 +46,7 @@ urlpatterns = [
     path('exportar-ia/', core_views.exportar_datos_ia, name='exportar_datos_ia'),
     path('oficina/briefing/', views.oficina_briefing, name='oficina_briefing'),
     path('oficina/chat/', views.oficina_chat, name='oficina_chat'),
+    path('oficina/informe-lunes/', views.oficina_informe_lunes, name='oficina_informe_lunes'),
     path('dashboard/', views.dashboard, name='dashboard'),
     path('dashboard/control-financiero/', views.dashboard_control_financiero_view, name='dashboard_control_financiero'),
     path('dashboard/control-operativo/', views.dashboard_control_operativo_view, name='dashboard_control_operativo'),
