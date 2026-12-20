@@ -24,6 +24,7 @@ from .services import (
     dashboard_resumen,
     normalizar_periodo,
     proyeccion_flujo_caja_4_semanas,
+    generar_informe_lunes,
 )
 
 
@@ -592,6 +593,16 @@ def _ejecutar_ceo(contexto, briefings):
 def generar_briefing_oficina(desde_str='', hasta_str='', modo_str=''):
     desde, hasta, modo = normalizar_periodo(desde_str, hasta_str, modo_str)
     datos = _recopilar_datos(desde, hasta, modo)
+    # Informe semanal (lunes) disponible para Oficina Virtual (cache/archivo lógico via cache)
+    try:
+        from django.core.cache import cache
+        informe_lunes = cache.get('oficina_informe_lunes_latest')
+        if not informe_lunes:
+            informe_lunes = generar_informe_lunes()
+            cache.set('oficina_informe_lunes_latest', informe_lunes, 60 * 60 * 24 * 14)
+        datos['informe_semanal_lunes'] = informe_lunes
+    except Exception:
+        pass
     contexto = _contexto_periodo(desde, hasta, modo)
 
     entradas = {

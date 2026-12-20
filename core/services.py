@@ -5855,6 +5855,362 @@ def dashboard_control_financiero(desde=None, hasta=None, incluir_historial=False
         'rentabilidad': rentabilidad,
     }
 
+
+def _rango_semana_anterior(fecha_referencia=None):
+    hoy = timezone.localdate()
+    ref = parse_fecha(fecha_referencia) or hoy
+    # lunes de la semana de referencia
+    lunes_ref = ref - timedelta(days=ref.weekday())
+    # semana anterior: lunes a domingo
+    desde = lunes_ref - timedelta(days=7)
+    hasta = lunes_ref - timedelta(days=1)
+    return desde, hasta, lunes_ref
+
+
+def generar_informe_lunes(fecha_referencia=None):
+    """Calcula el resumen semanal (semana anterior, lun-dom, America/Havana)."""
+    desde, hasta, lunes_ref = _rango_semana_anterior(fecha_referencia)
+    ahora_local = timezone.localtime()
+
+    # ---------------- CEO ----------------
+    pedidos_entregados = (
+        Pedido.objects.filter(
+            cliente__isnull=False,
+            estado__nombre='Entregado',
+            fecha_entrega_real__date__gte=desde,
+            fecha_entrega_real__date__lte=hasta,
+        )
+        .select_related('cliente')
+    )
+    total_precio_venta = pedidos_entregados.aggregate(t=Sum('precio_venta'))['t'] or Decimal('0')
+    pedidos_entregados_ids = list(pedidos_entregados.values_list('id', flat=True))
+
+    # mensajería: entregas realizadas en la semana
+    entregas_semana = Entrega.objects.filter(
+        entregado=True,
+        fecha_entrega_real__date__gte=desde,
+        fecha_entrega_real__date__lte=hasta,
+    )
+    total_mensajeria = entregas_semana.aggregate(t=Sum('costo_mensajeria'))['t'] or Decimal('0')
+
+    # propinas en la semana
+    propinas_qs = MovimientoCaja.objects.filter(
+        tipo='INGRESO',
+        categoria='PROPINA',
+        fecha__date__gte=desde,
+        fecha__date__lte=hasta,
+    )
+    tasa, _ = tasa_cambio()
+    total_propinas = sum(
+        ((Decimal(str(m.monto or 0)) * tasa) if m.moneda == 'USD' else Decimal(str(m.monto or 0)))
+        for m in propinas_qs
+    )
+
+    ingresos_registrados = (
+        Decimal(str(total_precio_venta)) + Decimal(str(total_mensajeria)) + Decimal(str(total_propinas))
+    )
+
+    # gastos reales: salidas inventario + gastos operativos
+    salidas_inv = MovimientoInventario.objects.filter(
+        tipo='SALIDA',
+        fecha__date__gte=desde,
+        fecha__date__lte=hasta,
+    )
+    total_salidas_inv = salidas_inv.aggregate(t=Sum('costo_total'))['t'] or Decimal('0')
+
+    gastos_op_qs = MovimientoCaja.objects.filter(
+        tipo='EGRESO',
+        categoria='GASTO_OPERATIVO',
+        fecha__date__gte=desde,
+        fecha__date__lte=hasta,
+    )
+    total_gastos_op = sum(
+        ((Decimal(str(m.monto or 0)) * tasa) if m.moneda == 'USD' else Decimal(str(m.monto or 0)))
+        for m in gastos_op_qs
+    )
+
+    gastos_reales = Decimal(str(total_salidas_inv)) + Decimal(str(total_gastos_op))
+    margen_pct = ((ingresos_registrados - gastos_reales) / ingresos_registrados * Decimal('100')) if ingresos_registrados > 0 else None
+
+    ceo = {
+        'ingresos_registrados': float(ingresos_registrados.quantize(Decimal('0.01'))),
+        'desglose_ingresos': {
+            'precio_venta_pedidos_entregados': float(Decimal(str(total_precio_venta)).quantize(Decimal('0.01'))),
+            'costo_mensajeria_entregas': float(Decimal(str(total_mensajeria)).quantize(Decimal('0.01'))),
+            'propinas': float(Decimal(str(total_propinas)).quantize(Decimal('0.01'))),
+            'cantidad_pedidos_entregados': len(pedidos_entregados_ids),
+        },
+        'gastos_reales': float(gastos_reales.quantize(Decimal('0.01'))),
+        'desglose_gastos': {
+            'salidas_inventario': float(Decimal(str(total_salidas_inv)).quantize(Decimal('0.01'))),
+            'gastos_operativos': float(Decimal(str(total_gastos_op)).quantize(Decimal('0.01'))),
+        },
+        'resultado': float((ingresos_registrados - gastos_reales).quantize(Decimal('0.01'))),
+        'margen_pct': float(margen_pct.quantize(Decimal('0.01'))) if margen_pct is not None else None,
+        'formula': 'Ingresos Registrados = SUM(precio_venta pedidos entregados) + SUM(costo_mensajeria entregas realizadas) + SUM(propinas). Gastos Reales = SUM(costo_total salidas inventario) + SUM(gastos operativos de caja). Margen % = (Ingresos - Gastos) / Ingresos * 100.',
+    }
+
+    # ---------------- COO ----------------
+    estancados_qs = pedidos_estancados_queryset()
+    estancados = []
+    for p in estancados_qs[:100]:
+        ref = p.fecha_ultimo_estado or p.fecha_pedido
+        dias = int((timezone.now() - ref).total_seconds() / 86400) if ref else None
+        estancados.append({
+            'pedido_id': p.id,
+            'referencia': p.referencia_externa or f'#{p.id}',
+            'cliente': p.cliente.nombre if p.cliente_id else '',
+            'estado': p.estado.nombre if p.estado_id else '',
+            'dias_en_estado': dias,
+        })
+    estancados.sort(key=lambda x: (x['dias_en_estado'] or 0), reverse=True)
+
+    hoy = timezone.localdate()
+    pedidos_retrasados = (
+        Pedido.objects.filter(
+            cliente__isnull=False,
+            fecha_entrega_prometida__lt=hoy,
+        )
+        .exclude(estado__nombre__in=['Entregado', 'Cancelado'])
+        .select_related('cliente', 'estado')
+        .order_by('fecha_entrega_prometida')
+    )
+    retrasados = []
+    for p in pedidos_retrasados[:100]:
+        dias_retraso = (hoy - p.fecha_entrega_prometida).days if p.fecha_entrega_prometida else None
+        retrasados.append({
+            'pedido_id': p.id,
+            'referencia': p.referencia_externa or f'#{p.id}',
+            'cliente': p.cliente.nombre if p.cliente_id else '',
+            'estado': p.estado.nombre if p.estado_id else '',
+            'fecha_prometida': p.fecha_entrega_prometida.isoformat() if p.fecha_entrega_prometida else None,
+            'dias_retraso': dias_retraso,
+        })
+
+    coo = {
+        'pedidos_atascados': {
+            'cantidad': estancados_qs.count(),
+            'lista': estancados,
+            'regla': f'> {DIAS_ESTANCAMIENTO} dias sin cambio de estado.',
+        },
+        'entregas_retrasadas': {
+            'cantidad': pedidos_retrasados.count(),
+            'lista': retrasados,
+            'regla': 'Pedidos no entregados/cancelados con fecha de entrega prometida vencida.',
+        },
+    }
+
+    # ---------------- CFO ----------------
+    movs_semana = MovimientoCaja.objects.filter(
+        fecha__date__gte=desde,
+        fecha__date__lte=hasta,
+    ).exclude(Q_TRANSFERENCIA)
+    ingresos_reales = Decimal('0')
+    egresos_reales = Decimal('0')
+    for m in movs_semana:
+        monto = (Decimal(str(m.monto or 0)) * tasa) if m.moneda == 'USD' else Decimal(str(m.monto or 0))
+        if m.tipo == 'INGRESO':
+            ingresos_reales += monto
+        elif m.tipo == 'EGRESO':
+            egresos_reales += monto
+    flujo_caja_semanal = ingresos_reales - egresos_reales
+
+    pasivos = pasivos_operativos()
+    deuda_proveedores = Decimal(str(pasivos.get('servicios_impagos', 0) or 0))
+    monedas = resumen_monedas(None, None, incluir_historial=True)
+    caja_disponible = Decimal(str(monedas.get('equivalente', {}).get('saldo_caja_cup', 0) or 0))
+
+    cfo = {
+        'flujo_caja_semanal': {
+            'ingresos_reales': float(ingresos_reales.quantize(Decimal('0.01'))),
+            'egresos_reales': float(egresos_reales.quantize(Decimal('0.01'))),
+            'flujo_neto': float(flujo_caja_semanal.quantize(Decimal('0.01'))),
+            'formula': 'Flujo de caja semanal = Ingresos reales (caja, excl. transferencias) - Egresos reales (caja, excl. transferencias).',
+        },
+        'deuda_proveedores': float(deuda_proveedores.quantize(Decimal('0.01'))),
+        'caja_disponible': float(caja_disponible.quantize(Decimal('0.01'))),
+        'cobertura_caja_vs_deuda': float((caja_disponible - deuda_proveedores).quantize(Decimal('0.01'))),
+        'nota_deuda': 'Deuda a proveedores = servicios externos solicitados (impagos).',
+    }
+
+    # ---------------- CMO ----------------
+    leads_nuevos_qs = Lead.objects.filter(fecha_creacion__date__gte=desde, fecha_creacion__date__lte=hasta)
+    leads_nuevos = list(leads_nuevos_qs.order_by('-fecha_creacion').values('id', 'nombre', 'telefono', 'estado')[:100])
+
+    clientes_semana_ids = set(
+        Pedido.objects.filter(
+            cliente__isnull=False,
+            fecha_pedido__date__gte=desde,
+            fecha_pedido__date__lte=hasta,
+        ).values_list('cliente_id', flat=True)
+    )
+    recurrentes = []
+    for cid in clientes_semana_ids:
+        tuvo_antes = Pedido.objects.filter(cliente_id=cid, fecha_pedido__date__lt=desde).exists()
+        if tuvo_antes:
+            c = Cliente.objects.filter(id=cid).only('id', 'nombre', 'telefono').first()
+            if c:
+                pedidos_semana = Pedido.objects.filter(cliente_id=cid, fecha_pedido__date__gte=desde, fecha_pedido__date__lte=hasta).count()
+                recurrentes.append({'cliente_id': c.id, 'nombre': c.nombre, 'telefono': c.telefono or '', 'pedidos_semana': pedidos_semana})
+    recurrentes.sort(key=lambda x: x['pedidos_semana'], reverse=True)
+
+    cmo = {
+        'clientes_nuevos': {
+            'cantidad': leads_nuevos_qs.count(),
+            'lista': leads_nuevos,
+            'regla': 'Leads creados en la semana.',
+        },
+        'clientes_recurrentes': {
+            'cantidad': len(recurrentes),
+            'lista': recurrentes[:100],
+            'regla': 'Clientes con pedidos en la semana y con pedidos anteriores.',
+        },
+    }
+
+    informe = {
+        'meta': {
+            'generado_en': ahora_local.isoformat(),
+            'semana_desde': desde.isoformat(),
+            'semana_hasta': hasta.isoformat(),
+            'lunes_referencia': lunes_ref.isoformat(),
+            'zona': 'America/Havana',
+        },
+        'ceo': ceo,
+        'coo': coo,
+        'cfo': cfo,
+        'cmo': cmo,
+    }
+    return informe
+
+
+def _render_informe_lunes_html(informe):
+    meta = informe.get('meta', {})
+    ceo = informe.get('ceo', {})
+    coo = informe.get('coo', {})
+    cfo = informe.get('cfo', {})
+    cmo = informe.get('cmo', {})
+    desde = meta.get('semana_desde', '')
+    hasta = meta.get('semana_hasta', '')
+
+    def money(v):
+        try:
+            return f"{float(v):,.2f} CUP"
+        except Exception:
+            return str(v)
+
+    def pct(v):
+        if v is None:
+            return 'N/D'
+        try:
+            return f"{float(v):.2f}%"
+        except Exception:
+            return str(v)
+
+    est = coo.get('pedidos_atascados', {})
+    ret = coo.get('entregas_retrasadas', {})
+    flujo = cfo.get('flujo_caja_semanal', {})
+    leads = cmo.get('clientes_nuevos', {})
+    rec = cmo.get('clientes_recurrentes', {})
+
+    est_rows = ''.join(
+        f"<tr><td>{e.get('referencia','')}</td><td>{e.get('cliente','')}</td><td>{e.get('estado','')}</td><td>{e.get('dias_en_estado','')}</td></tr>"
+        for e in (est.get('lista') or [])[:10]
+    ) or '<tr><td colspan="4">Sin pedidos atascados.</td></tr>'
+    ret_rows = ''.join(
+        f"<tr><td>{e.get('referencia','')}</td><td>{e.get('cliente','')}</td><td>{e.get('estado','')}</td><td>{e.get('fecha_prometida','')}</td><td>{e.get('dias_retraso','')}</td></tr>"
+        for e in (ret.get('lista') or [])[:10]
+    ) or '<tr><td colspan="5">Sin entregas retrasadas.</td></tr>'
+    rec_rows = ''.join(
+        f"<tr><td>{e.get('nombre','')}</td><td>{e.get('telefono','')}</td><td>{e.get('pedidos_semana','')}</td></tr>"
+        for e in (rec.get('lista') or [])[:10]
+    ) or '<tr><td colspan="3">Sin clientes recurrentes en la semana.</td></tr>'
+
+    return f"""
+    <html><body style="font-family:Arial,sans-serif;color:#1f2937;line-height:1.4;">
+      <h2>Informe Semanal - Vargas Editorial</h2>
+      <p><strong>Semana:</strong> {desde} a {hasta} (America/Havana)<br>
+      <strong>Generado:</strong> {meta.get('generado_en','')}</p>
+
+      <h3>CEO - Resumen economico</h3>
+      <ul>
+        <li><strong>Ingresos Registrados:</strong> {money(ceo.get('ingresos_registrados'))}</li>
+        <li>Precio venta pedidos entregados: {money(ceo.get('desglose_ingresos',{}).get('precio_venta_pedidos_entregados'))} ({ceo.get('desglose_ingresos',{}).get('cantidad_pedidos_entregados',0)} pedidos)</li>
+        <li>Mensajeria (entregas realizadas): {money(ceo.get('desglose_ingresos',{}).get('costo_mensajeria_entregas'))}</li>
+        <li>Propinas: {money(ceo.get('desglose_ingresos',{}).get('propinas'))}</li>
+        <li><strong>Gastos Reales:</strong> {money(ceo.get('gastos_reales'))}</li>
+        <li>Salidas de inventario: {money(ceo.get('desglose_gastos',{}).get('salidas_inventario'))}</li>
+        <li>Gastos operativos: {money(ceo.get('desglose_gastos',{}).get('gastos_operativos'))}</li>
+        <li><strong>Resultado:</strong> {money(ceo.get('resultado'))}</li>
+        <li><strong>Margen:</strong> {pct(ceo.get('margen_pct'))}</li>
+      </ul>
+      <p style="font-size:12px;color:#6b7280;">{ceo.get('formula','')}</p>
+
+      <h3>COO - Operaciones</h3>
+      <p><strong>Pedidos atascados (&gt;5 dias):</strong> {est.get('cantidad',0)}</p>
+      <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:12px;">
+        <tr><th>Pedido</th><th>Cliente</th><th>Estado</th><th>Dias</th></tr>{est_rows}
+      </table>
+      <p><strong>Entregas retrasadas:</strong> {ret.get('cantidad',0)}</p>
+      <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:12px;">
+        <tr><th>Pedido</th><th>Cliente</th><th>Estado</th><th>Fecha prometida</th><th>Dias retraso</th></tr>{ret_rows}
+      </table>
+
+      <h3>CFO - Caja</h3>
+      <ul>
+        <li><strong>Flujo de caja semanal:</strong> {money(flujo.get('flujo_neto'))}</li>
+        <li>Ingresos reales: {money(flujo.get('ingresos_reales'))}</li>
+        <li>Egresos reales: {money(flujo.get('egresos_reales'))}</li>
+        <li><strong>Deuda a proveedores:</strong> {money(cfo.get('deuda_proveedores'))}</li>
+        <li><strong>Caja disponible:</strong> {money(cfo.get('caja_disponible'))}</li>
+        <li><strong>Cobertura (caja - deuda):</strong> {money(cfo.get('cobertura_caja_vs_deuda'))}</li>
+      </ul>
+      <p style="font-size:12px;color:#6b7280;">{flujo.get('formula','')} {cfo.get('nota_deuda','')}</p>
+
+      <h3>CMO - Clientes</h3>
+      <p><strong>Clientes nuevos (leads semana):</strong> {leads.get('cantidad',0)}</p>
+      <p><strong>Clientes recurrentes:</strong> {rec.get('cantidad',0)}</p>
+      <table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:12px;">
+        <tr><th>Cliente</th><th>Telefono</th><th>Pedidos en semana</th></tr>{rec_rows}
+      </table>
+    </body></html>
+    """
+
+
+def enviar_informe_lunes(fecha_referencia=None, enviar=True):
+    informe = generar_informe_lunes(fecha_referencia=fecha_referencia)
+    meta = informe.get('meta', {})
+    fecha_asunto = meta.get('lunes_referencia') or meta.get('semana_hasta') or timezone.localdate().isoformat()
+    asunto = f"Informe Semanal - Vargas Editorial [{fecha_asunto}]"
+    html = _render_informe_lunes_html(informe)
+
+    cache.set('oficina_informe_lunes_latest', informe, 60 * 60 * 24 * 14)
+    cache.set('oficina_informe_lunes_last_sent_at', timezone.localtime().isoformat(), 60 * 60 * 24 * 14)
+
+    resultado = {'ok': True, 'enviado': False, 'asunto': asunto, 'informe': informe, 'error': None}
+    if not enviar:
+        return resultado
+
+    try:
+        from django.core.mail import EmailMultiAlternatives
+        from django.conf import settings as django_settings
+
+        destinatario = ['yandivd@gmail.com']
+        from_email = getattr(django_settings, 'DEFAULT_FROM_EMAIL', None) or getattr(django_settings, 'EMAIL_HOST_USER', None) or 'no-reply@vargaseditorial.local'
+        msg = EmailMultiAlternatives(
+            subject=asunto,
+            body=f"Informe semanal {meta.get('semana_desde','')} a {meta.get('semana_hasta','')}.",
+            from_email=from_email,
+            to=destinatario,
+        )
+        msg.attach_alternative(html, 'text/html')
+        msg.send(fail_silently=False)
+        resultado['enviado'] = True
+    except Exception as e:
+        resultado['error'] = str(e)
+        logger = logging.getLogger(__name__)
+        logger.exception('Error enviando informe semanal: %s', e)
+    return resultado
+
 def proyeccion_flujo_caja_4_semanas(desde=None, hasta=None, incluir_historial=False):
     from core.models import Parametro
 

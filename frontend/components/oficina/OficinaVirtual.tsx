@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import type { OficinaAgente, OficinaPrioridad } from "@/lib/oficina";
+import type { OficinaAgente, OficinaPrioridad, InformeLunes } from "@/lib/oficina";
 import { AGENTES, ORDEN, PRIORIDADES } from "./agentes";
 import ChatOficina from "./ChatOficina";
 
@@ -93,8 +93,68 @@ function TarjetaEsqueleto({ destacado = false }: { destacado?: boolean }) {
   );
 }
 
+function formatCup(value: number | null | undefined) {
+  const n = Number(value ?? 0);
+  return n.toLocaleString("es-CU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function InformeSemanalLunes({ informe }: { informe: InformeLunes | null }) {
+  if (!informe) return null;
+  const meta = informe.meta || {};
+  const ceo = informe.ceo || {};
+  const coo = informe.coo || {};
+  const cfo = informe.cfo || {};
+  const cmo = informe.cmo || {};
+  return (
+    <section className="mb-6 rounded-2xl border border-line bg-white p-5 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold text-ink">Informe semanal (lunes)</h2>
+          <p className="text-xs text-muted">
+            Semana {meta.semana_desde || "—"} a {meta.semana_hasta || "—"} · referencia {meta.lunes_referencia || "—"}
+          </p>
+        </div>
+        {informe.error_envio ? (
+          <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
+            Generado (correo no enviado)
+          </span>
+        ) : (
+          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 ring-1 ring-emerald-200">
+            Listo
+          </span>
+        )}
+      </div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-xl border border-line bg-slate-50 p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">CEO</p>
+          <p className="mt-1 text-sm text-ink">Ingresos: <strong>${formatCup(ceo.ingresos_registrados as number)}</strong></p>
+          <p className="text-sm text-ink">Gastos: <strong>${formatCup(ceo.gastos_reales as number)}</strong></p>
+          <p className="text-sm text-ink">Margen: <strong>{ceo.margen_pct == null ? "—" : `${Number(ceo.margen_pct).toFixed(2)}%`}</strong></p>
+        </div>
+        <div className="rounded-xl border border-line bg-slate-50 p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">COO</p>
+          <p className="mt-1 text-sm text-ink">Atascados &gt;5 días: <strong>{coo.pedidos_atascados?.cantidad ?? 0}</strong></p>
+          <p className="text-sm text-ink">Entregas retrasadas: <strong>{coo.entregas_retrasadas?.cantidad ?? 0}</strong></p>
+        </div>
+        <div className="rounded-xl border border-line bg-slate-50 p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">CFO</p>
+          <p className="mt-1 text-sm text-ink">Flujo semanal: <strong>${formatCup(cfo.flujo_caja_semanal?.flujo_neto)}</strong></p>
+          <p className="text-sm text-ink">Deuda proveedores: <strong>${formatCup(cfo.deuda_proveedores)}</strong></p>
+          <p className="text-sm text-ink">Caja disponible: <strong>${formatCup(cfo.caja_disponible)}</strong></p>
+        </div>
+        <div className="rounded-xl border border-line bg-slate-50 p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">CMO</p>
+          <p className="mt-1 text-sm text-ink">Leads nuevos (semana): <strong>{cmo.clientes_nuevos?.cantidad ?? 0}</strong></p>
+          <p className="text-sm text-ink">Clientes recurrentes: <strong>{cmo.clientes_recurrentes?.cantidad ?? 0}</strong></p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function OficinaVirtual() {
   const [agentes, setAgentes] = useState<OficinaAgente[]>([]);
+  const [informeLunes, setInformeLunes] = useState<InformeLunes | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actualizado, setActualizado] = useState<string | null>(null);
@@ -105,13 +165,29 @@ export default function OficinaVirtual() {
     setError(null);
 
     try {
-      const data = await apiFetch<OficinaAgente[]>("oficina/briefing/");
-      const lista = Array.isArray(data) ? data : [];
-      setAgentes(
-        [...lista].sort(
-          (a, b) => ORDEN.indexOf(a.rol) - ORDEN.indexOf(b.rol),
-        ),
-      );
+      const [briefingRes, informeRes] = await Promise.allSettled([
+        apiFetch<OficinaAgente[]>("oficina/briefing/"),
+        apiFetch<InformeLunes>("oficina/informe-lunes/"),
+      ]);
+
+      if (briefingRes.status === "fulfilled") {
+        const lista = Array.isArray(briefingRes.value) ? briefingRes.value : [];
+        setAgentes(
+          [...lista].sort(
+            (a, b) => ORDEN.indexOf(a.rol) - ORDEN.indexOf(b.rol),
+          ),
+        );
+      } else {
+        const e = briefingRes.reason;
+        setError(
+          e instanceof Error ? e.message : "No se pudo generar el briefing ejecutivo.",
+        );
+      }
+
+      if (informeRes.status === "fulfilled") {
+        setInformeLunes(informeRes.value ?? null);
+      }
+
       setActualizado(
         new Intl.DateTimeFormat("es-CU", {
           hour: "2-digit",
@@ -178,6 +254,8 @@ export default function OficinaVirtual() {
           </button>
         </div>
       </div>
+
+      <InformeSemanalLunes informe={informeLunes} />
 
       {error ? (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
