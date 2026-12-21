@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Heart, Loader2 } from "lucide-react";
@@ -12,7 +11,7 @@ import CatalogoNavbar from "@/components/catalogos/CatalogoNavbar";
 import ShopBookCard from "@/components/catalogos/ShopBookCard";
 import { CatalogoDecoracion } from "@/components/catalogos/CatalogoDecoracion";
 import { fetchBanners, type BannerPublico } from "@/lib/banners";
-import { fetchCatalogoLibro, fetchCatalogoPage, fetchRecomendaciones, type LibroPublico } from "@/lib/catalogos";
+import { fetchCatalogoLibro, fetchCatalogoPage, fetchRecomendaciones, trackCatalogoEvento, type LibroPublico } from "@/lib/catalogos";
 import { fetchDecoracionTema, normalizarTemaDecoracion, type TemaDecoracion } from "@/lib/decoracion";
 import { escribirCarrito, escribirFavoritos, precioItem, sanitizarCarritoPorConfig, useCarrito, useFavoritos, type CarritoItem } from "@/lib/tienda";
 import { fetchAcabadosConfigPublic, type AcabadosConfig } from "@/lib/configuracion";
@@ -378,7 +377,9 @@ export default function CatalogoPage() {
   }, [carritoAbierto, carrito, carritoLibros]);
 
   function handleToggleFavorito(libro: LibroPublico) {
-    escribirFavoritos(favoritos.includes(libro.id) ? favoritos.filter((id) => id !== libro.id) : [...favoritos, libro.id]);
+    const ya = favoritos.includes(libro.id);
+    escribirFavoritos(ya ? favoritos.filter((id) => id !== libro.id) : [...favoritos, libro.id]);
+    if (!ya) trackCatalogoEvento("add_favorito", libro.id);
   }
 
   const carritoCount = useMemo(() => carrito.reduce((t, i) => t + i.cantidad, 0), [carrito]);

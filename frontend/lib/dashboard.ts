@@ -415,6 +415,29 @@ export type MaterialCritico = {
   estado: "OK" | "ALERTA" | "CRITICO";
 };
 
+export type CatalogoAnalyticsTopItem = {
+  libro_id: number;
+  titulo: string;
+  autor: string;
+  total: number;
+  sesiones?: number;
+};
+
+export type DashboardCatalogoAnalytics = {
+  resumen?: {
+    vistas?: number;
+    agregados_cesta?: number;
+    favoritos?: number;
+    checkouts?: number;
+    conversion_vista_a_cesta_pct?: number;
+    conversion_cesta_a_checkout_pct?: number;
+  };
+  mas_visitados?: CatalogoAnalyticsTopItem[];
+  mas_agregados_cesta?: CatalogoAnalyticsTopItem[];
+  mas_favoritos?: CatalogoAnalyticsTopItem[];
+  vistas_por_dia?: { dia: string; total: number; sesiones: number }[];
+};
+
 export type DashboardProduccion = {
   kpis: ProduccionKpis;
   top10_data: TopLibro[];
@@ -427,6 +450,7 @@ export type DashboardProduccion = {
     labels: string[];
     series: PedidosMesSerie[];
   };
+  catalogo?: DashboardCatalogoAnalytics;
 };
 
 export type ClientesKpis = {
