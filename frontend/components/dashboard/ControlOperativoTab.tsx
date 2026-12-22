@@ -8,6 +8,14 @@ import { formatDateTime } from "@/lib/format";
 
 type Indicador = ControlFinancieroIndicador;
 
+type CatalogoTop = { libro_id: number; titulo: string; autor: string; total: number; sesiones?: number };
+type CatalogoAnalytics = {
+  resumen?: { vistas?: number; agregados_cesta?: number; favoritos?: number; checkouts?: number; conversion_vista_a_cesta_pct?: number; conversion_cesta_a_checkout_pct?: number };
+  mas_visitados?: CatalogoTop[];
+  mas_agregados_cesta?: CatalogoTop[];
+  mas_favoritos?: CatalogoTop[];
+};
+
 export type DashboardControlOperativo = {
   meta: { fecha_actualizacion: string; desde: string; hasta: string; modo?: string };
   pedidos_en_taller: Indicador;
@@ -16,6 +24,7 @@ export type DashboardControlOperativo = {
   capacidad_taller: Indicador;
   materiales_criticos: Indicador;
   cumplimiento_entrega: Indicador;
+  catalogo?: CatalogoAnalytics;
 };
 
 function esNum(v: unknown): v is number { return typeof v === "number" && Number.isFinite(v); }
@@ -75,8 +84,33 @@ function CardShell({ title, indicador, children }: { title: string; indicador: I
   );
 }
 
+function TopLista({ title, items, empty }: { title: string; items: CatalogoTop[]; empty: string }) {
+  return (
+    <div className="rounded-xl border border-black/[0.06] bg-white p-4 shadow-sm">
+      <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">{title}</div>
+      {items.length === 0 ? <div className="text-xs text-muted">{empty}</div> : (
+        <div className="space-y-1.5">
+          {items.slice(0, 8).map((it, i) => (
+            <div key={`${it.libro_id}-${i}`} className="flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="truncate font-medium text-ink">{i + 1}. {it.titulo || `Libro #${it.libro_id}`}</div>
+                {it.autor ? <div className="truncate text-muted">{it.autor}</div> : null}
+              </div>
+              <div className="shrink-0 text-right">
+                <div className="font-semibold text-ink">{it.total}</div>
+                {typeof it.sesiones === "number" ? <div className="text-[10px] text-muted">{it.sesiones} sesiones</div> : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ControlOperativoTab({ data }: { data: DashboardControlOperativo }) {
   const { pedidos_en_taller, cuello_botella, pedidos_estancados, capacidad_taller, materiales_criticos, cumplimiento_entrega, meta } = data;
+  const catalogo = data.catalogo;
   const taller = asObj(pedidos_en_taller.valor);
   const porEstado = asArr(taller.por_estado) as Record<string, unknown>[];
   const cuello = asObj(cuello_botella.valor);
@@ -209,6 +243,22 @@ export default function ControlOperativoTab({ data }: { data: DashboardControlOp
             </div>
           </div>
         </CardShell>
+      </div>
+
+      <div className="mt-6 mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-ink">Catálogo (analytics)</h3>
+        <div className="text-xs text-muted">Vistas / cesta / favoritos / checkout</div>
+      </div>
+      <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+        <KpiCard label="Vistas de libros" value={catalogo?.resumen?.vistas ?? 0} sub="Eventos view_libro" tone="blue" valueClassName="text-brand" />
+        <KpiCard label="Agregados a cesta" value={catalogo?.resumen?.agregados_cesta ?? 0} sub={catalogo?.resumen?.conversion_vista_a_cesta_pct != null ? `${catalogo.resumen.conversion_vista_a_cesta_pct}% desde vistas` : "Eventos add_to_cart"} tone="amber" valueClassName="text-amber-700" />
+        <KpiCard label="Favoritos" value={catalogo?.resumen?.favoritos ?? 0} sub="Eventos add_favorito" tone="emerald" valueClassName="text-emerald-600" />
+        <KpiCard label="Checkouts" value={catalogo?.resumen?.checkouts ?? 0} sub={catalogo?.resumen?.conversion_cesta_a_checkout_pct != null ? `${catalogo.resumen.conversion_cesta_a_checkout_pct}% desde cesta` : "Eventos checkout"} tone="neutral" valueClassName="text-zinc-700" />
+      </div>
+      <div className="grid gap-4 xl:grid-cols-3">
+        <TopLista title="Libros más visitados" items={catalogo?.mas_visitados ?? []} empty="Aún no hay visitas registradas." />
+        <TopLista title="Más agregados a cesta" items={catalogo?.mas_agregados_cesta ?? []} empty="Aún no hay eventos de cesta." />
+        <TopLista title="Más agregados a favoritos" items={catalogo?.mas_favoritos ?? []} empty="Aún no hay favoritos registrados." />
       </div>
     </>
   );

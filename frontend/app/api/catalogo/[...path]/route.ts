@@ -6,10 +6,7 @@ type RouteContext = {
   params: Promise<{ path: string[] }>;
 };
 
-export async function GET(
-  request: NextRequest,
-  context: RouteContext,
-): Promise<NextResponse> {
+async function proxy(request: NextRequest, context: RouteContext, method: "GET" | "POST"): Promise<NextResponse> {
   const djangoApiUrl = process.env.DJANGO_API_URL;
 
   if (!djangoApiUrl) {
@@ -30,6 +27,10 @@ export async function GET(
   });
 
   const headers = new Headers({ Accept: "application/json" });
+  const contentType = request.headers.get("content-type");
+  if (contentType) headers.set("Content-Type", contentType);
+  const session = request.headers.get("x-catalog-session");
+  if (session) headers.set("X-Catalog-Session", session);
 
   if (process.env.VERCEL_BYPASS_SECRET) {
     headers.set(
@@ -38,11 +39,17 @@ export async function GET(
     );
   }
 
-  let response: Response;
+  let body: string | undefined;
+  if (method === "POST") {
+    body = await request.text();
+  }
 
+  let response: Response;
   try {
     response = await fetch(targetUrl, {
+      method,
       headers,
+      body,
       cache: "no-store",
     });
   } catch {
@@ -52,14 +59,20 @@ export async function GET(
     );
   }
 
-  const body = await response.text();
-
-  return new NextResponse(body, {
+  const responseBody = await response.text();
+  return new NextResponse(responseBody, {
     status: response.status,
     headers: {
-      "Content-Type":
-        response.headers.get("content-type") ?? "application/json",
+      "Content-Type": response.headers.get("content-type") ?? "application/json",
       "Cache-Control": "no-store",
     },
   });
+}
+
+export async function GET(request: NextRequest, context: RouteContext): Promise<NextResponse> {
+  return proxy(request, context, "GET");
+}
+
+export async function POST(request: NextRequest, context: RouteContext): Promise<NextResponse> {
+  return proxy(request, context, "POST");
 }

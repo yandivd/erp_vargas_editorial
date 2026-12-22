@@ -59,6 +59,10 @@ def pagar_servicio(request, pk):
     servicio = get_object_or_404(ServicioExterno, pk=pk)
     
     if request.method == 'POST' and servicio.estado != 'PAGADO':
+        if not servicio.proveedor_id:
+            messages.error(request, 'El servicio está pendiente de asignación de proveedor. Asigna el proveedor antes de pagarlo.')
+            return redirect('proveedores:cuentas_por_pagar')
+
         monto_pagado_raw = (request.POST.get('monto_pagado') or '').strip()
         try:
             monto_pagado = Decimal(monto_pagado_raw) if monto_pagado_raw else servicio.monto
@@ -136,6 +140,10 @@ def pagar_lote(request):
     ids = request.POST.getlist('servicios_ids')
     if ids:
         servicios = list(ServicioExterno.objects.filter(id__in=ids, estado__in=['SOLICITADO', 'RECIBIDO']))
+        if any(servicio.proveedor_id is None for servicio in servicios):
+            messages.error(request, 'Hay servicios sin proveedor asignado. Asigna el proveedor antes de pagar.')
+            return redirect('proveedores:cuentas_por_pagar')
+
         lotes_afectados = set()
 
         monto_pagado_raw = (request.POST.get('monto_pagado') or '').strip()

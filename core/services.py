@@ -715,7 +715,11 @@ def deuda_proveedores_detalle():
                 else ''
             ),
             'tipo': servicio.get_tipo_display(),
-            'proveedor': servicio.proveedor.nombre,
+            'proveedor': (
+                servicio.proveedor.nombre
+                if servicio.proveedor
+                else 'Sin asignar'
+            ),
             'monto': servicio.monto,
         }
         for servicio in impagos_qs
@@ -3112,7 +3116,7 @@ def dashboard_control_operativo(desde=None, hasta=None, incluir_historial=False)
         ([] if total_entregas > 0 else ['No hay entregas con fecha prometida en el período.']),
     )
 
-    return {
+    data = {
         'meta': {
             'desde': desde.isoformat() if desde else '',
             'hasta': hasta.isoformat() if hasta else '',
@@ -3126,6 +3130,81 @@ def dashboard_control_operativo(desde=None, hasta=None, incluir_historial=False)
         'materiales_criticos': materiales_criticos_ind,
         'cumplimiento_entrega': cumplimiento,
     }
+    try:
+        data['catalogo'] = dashboard_analytics_catalogo(desde, hasta)
+    except Exception:
+        data['catalogo'] = {'resumen': {}, 'mas_visitados': [], 'mas_agregados_cesta': [], 'mas_favoritos': [], 'vistas_por_dia': []}
+    return data
+
+def dashboard_analytics_catalogo(desde=None, hasta=None, limit=10):
+    from core.models import EventoCatalogo
+    from django.db.models.functions import TruncDate
+
+    qs = EventoCatalogo.objects.all()
+    if desde:
+        qs = qs.filter(created_at__date__gte=desde)
+    if hasta:
+        qs = qs.filter(created_at__date__lte=hasta)
+
+    def _top(tipo, campo_extra=None):
+        base = qs.filter(tipo=tipo, libro__isnull=False)
+        ann = {'total': Count('id')}
+        if tipo == 'view_libro':
+            ann['sesiones'] = Count('sesion_hash', distinct=True)
+        rows = (
+            base.values('libro_id', 'libro__titulo', 'libro__autor')
+            .annotate(**ann)
+            .order_by('-total', '-sesiones' if 'sesiones' in ann else '-total')[:limit]
+        )
+        out = []
+        for r in rows:
+            item = {
+                'libro_id': r['libro_id'],
+                'titulo': r['libro__titulo'] or '',
+                'autor': r['libro__autor'] or '',
+                'total': int(r['total'] or 0),
+            }
+            if 'sesiones' in r:
+                item['sesiones'] = int(r['sesiones'] or 0)
+            out.append(item)
+        return out
+
+    total_vistas = qs.filter(tipo='view_libro').count()
+    total_carrito = qs.filter(tipo='add_to_cart').count()
+    total_favoritos = qs.filter(tipo='add_favorito').count()
+    total_checkout = qs.filter(tipo='checkout').count()
+
+    por_dia = []
+    try:
+        rows = (
+            qs.filter(tipo='view_libro')
+            .annotate(dia=TruncDate('created_at'))
+            .values('dia')
+            .annotate(total=Count('id'), sesiones=Count('sesion_hash', distinct=True))
+            .order_by('dia')
+        )
+        por_dia = [
+            {'dia': r['dia'].isoformat() if r['dia'] else '', 'total': int(r['total'] or 0), 'sesiones': int(r['sesiones'] or 0)}
+            for r in rows
+        ]
+    except Exception:
+        por_dia = []
+
+    return {
+        'resumen': {
+            'vistas': int(total_vistas),
+            'agregados_cesta': int(total_carrito),
+            'favoritos': int(total_favoritos),
+            'checkouts': int(total_checkout),
+            'conversion_vista_a_cesta_pct': round((total_carrito / total_vistas) * 100, 2) if total_vistas else 0.0,
+            'conversion_cesta_a_checkout_pct': round((total_checkout / total_carrito) * 100, 2) if total_carrito else 0.0,
+        },
+        'mas_visitados': _top('view_libro'),
+        'mas_agregados_cesta': _top('add_to_cart'),
+        'mas_favoritos': _top('add_favorito'),
+        'vistas_por_dia': por_dia,
+    }
+
 
 def dashboard_produccion(desde=None, hasta=None):
     pedidos = Pedido.objects.filter(cliente__isnull=False, es_historico=False)
@@ -3410,7 +3489,7 @@ def dashboard_produccion(desde=None, hasta=None):
         series.setdefault(titulo, {m: 0 for m in meses})
         series[titulo][p['mes']] = p['total']
 
-    return {
+    data = {
         'kpis': {
             'pedidos_totales': pedidos_totales,
             'libros_unicos': libros_unicos,
@@ -3440,6 +3519,17 @@ def dashboard_produccion(desde=None, hasta=None):
             ],
         },
     }
+    try:
+        data['catalogo'] = dashboard_analytics_catalogo(desde, hasta)
+    except Exception:
+        data['catalogo'] = {
+            'resumen': {},
+            'mas_visitados': [],
+            'mas_agregados_cesta': [],
+            'mas_favoritos': [],
+            'vistas_por_dia': [],
+        }
+    return data
 
 
 def liquidez_real_data(monedas, tasa):

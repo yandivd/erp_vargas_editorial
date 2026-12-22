@@ -118,6 +118,46 @@ export async function fetchCatalogoLibro(
   return payload.data;
 }
 
+export type CatalogoEventoTipo = "view_libro" | "add_to_cart" | "add_favorito" | "checkout";
+
+function getCatalogoSessionId(): string {
+  if (typeof window === "undefined") return "";
+  const key = "vargas_catalogo_sid";
+  let sid = window.localStorage.getItem(key);
+  if (!sid) {
+    sid = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(key, sid);
+  }
+  return sid;
+}
+
+export function trackCatalogoEvento(
+  tipo: CatalogoEventoTipo,
+  libroId?: number,
+  meta?: Record<string, string | number | boolean>,
+): void {
+  if (typeof window === "undefined") return;
+  const session = getCatalogoSessionId();
+  const payload = JSON.stringify({ tipo, libro_id: libroId ?? null, meta: meta ?? {}, sesion: session });
+  const headers = { "Content-Type": "application/json", "X-Catalog-Session": session };
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      const blob = new Blob([payload], { type: "application/json" });
+      const ok = navigator.sendBeacon("/api/catalogo/eventos", blob);
+      if (ok) return;
+    }
+  } catch {
+    // fallback a fetch
+  }
+  void fetch("/api/catalogo/eventos", {
+    method: "POST",
+    headers,
+    body: payload,
+    keepalive: true,
+  }).catch(() => {});
+}
+
+
 export async function fetchRecomendaciones(
   id: number,
   favoritos: number[],

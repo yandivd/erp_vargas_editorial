@@ -7,7 +7,7 @@ import BookImage from "@/components/libros/BookImage";
 import ShopBookCard from "@/components/catalogos/ShopBookCard";
 import CatalogoNavbar from "@/components/catalogos/CatalogoNavbar";
 import { CatalogoDecoracion } from "@/components/catalogos/CatalogoDecoracion";
-import { fetchRecomendaciones, type LibroPublico } from "@/lib/catalogos";
+import { fetchRecomendaciones, trackCatalogoEvento, type LibroPublico } from "@/lib/catalogos";
 import { fetchDecoracionTema, normalizarTemaDecoracion, type TemaDecoracion } from "@/lib/decoracion";
 import { calcularPrecioConAcabados } from "@/lib/costos";
 import { fetchAcabadosConfigPublic, type AcabadosConfig } from "@/lib/configuracion";
@@ -40,6 +40,10 @@ export default function CatalogoProductClient({ libro }: Props) {
     fetchAcabadosConfigPublic(c.signal).then(setAcabadosConfig);
     return () => c.abort();
   }, []);
+
+  useEffect(() => {
+    trackCatalogoEvento("view_libro", libro.id);
+  }, [libro.id]);
 
   const cantosHabilitados = acabadosConfig.cantos_pintados;
   const esquinerosHabilitados = acabadosConfig.esquineros;
@@ -80,9 +84,9 @@ export default function CatalogoProductClient({ libro }: Props) {
   const carritoCount = useMemo(() => carrito.reduce((t, i) => t + i.cantidad, 0), [carrito]);
 
   function handleToggleFavorito(target: LibroPublico) {
-    escribirFavoritos(
-      favoritos.includes(target.id) ? favoritos.filter((id) => id !== target.id) : [...favoritos, target.id],
-    );
+    const ya = favoritos.includes(target.id);
+    escribirFavoritos(ya ? favoritos.filter((id) => id !== target.id) : [...favoritos, target.id]);
+    if (!ya) trackCatalogoEvento("add_favorito", target.id);
   }
 
   function handleAddToCart() {
@@ -99,6 +103,7 @@ export default function CatalogoProductClient({ libro }: Props) {
         ? carrito.map((item) => (mismoItem(item, nuevoItem) ? { ...item, cantidad: item.cantidad + nuevoItem.cantidad } : item))
         : [...carrito, nuevoItem],
     );
+    trackCatalogoEvento("add_to_cart", libro.id, { cantidad, cantosPintados: cantosPintadosSel, esquineros: esquinerosEfectivos });
     setAgregado(true);
   }
 

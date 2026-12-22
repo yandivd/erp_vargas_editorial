@@ -65,6 +65,11 @@ def estado_es_taller(estado):
 class CambiarEstadoSerializer(serializers.Serializer):
     estado = serializers.CharField(max_length=50)
     notas = serializers.CharField(required=False, allow_blank=True)
+    proveedor_id = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
+    )
     metodo = serializers.ChoiceField(
         choices=MovimientoCaja.METODO_CHOICES,
         default='EFECTIVO',
@@ -133,6 +138,11 @@ class CambiarEstadoMasivoSerializer(serializers.Serializer):
         allow_blank=True,
         default='Cambio masivo',
     )
+    proveedor_id = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
+    )
 
     def validate_pedido_ids(self, value):
         return list(dict.fromkeys(value))
@@ -144,6 +154,11 @@ class EstadoParaleloSerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
         default='',
+    )
+    proveedor_id = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
     )
 
     def validate_estado(self, value):

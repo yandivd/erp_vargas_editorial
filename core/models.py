@@ -50,3 +50,36 @@ class TarifaMensajeria(models.Model):
 
     def __str__(self):
         return f"{self.municipio}, {self.provincia}: {self.costo}"
+
+class EventoCatalogo(models.Model):
+    TIPO_CHOICES = [
+        ('view_libro', 'Vista de libro'),
+        ('add_to_cart', 'Agregar a cesta'),
+        ('add_favorito', 'Agregar a favoritos'),
+        ('checkout', 'Checkout'),
+    ]
+
+    tipo = models.CharField(max_length=30, choices=TIPO_CHOICES)
+    libro = models.ForeignKey(
+        'pedidos.Book',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='eventos_catalogo',
+    )
+    sesion_hash = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    meta = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = 'Evento de catálogo'
+        verbose_name_plural = 'Eventos de catálogo'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['tipo', 'created_at'], name='core_evt_tipo_fecha_idx'),
+            models.Index(fields=['libro', 'tipo', 'created_at'], name='core_evt_libro_tipo_idx'),
+        ]
+
+    def __str__(self):
+        libro = self.libro_id or '-'
+        return f"{self.tipo} libro={libro} {self.created_at:%Y-%m-%d %H:%M}"

@@ -91,6 +91,7 @@ urlpatterns = [
         views.catalogo_libro,
         name='catalogo_libro',
     ),
+    path('catalogo/eventos/', views.catalogo_evento, name='catalogo_evento'),
     path('configuracion/decoracion/', views.configuracion_decoracion, name='configuracion_decoracion'),
     path('configuracion/banners/', views.configuracion_banners, name='configuracion_banners'),
     path('configuracion/banners/<int:pk>/', views.configuracion_banner_detalle, name='configuracion_banner_detalle'),

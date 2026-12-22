@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 import CatalogoNavbar from "@/components/catalogos/CatalogoNavbar";
-import { fetchCatalogoLibro, crearPedidoPublico, type LibroPublico } from "@/lib/catalogos";
+import { fetchCatalogoLibro, crearPedidoPublico, trackCatalogoEvento, type LibroPublico } from "@/lib/catalogos";
 import { urlWhatsApp } from "@/lib/contacto";
 import { money } from "@/lib/format";
 import { PROVINCIAS, municipiosDe } from "@/lib/lugares";
@@ -485,6 +485,7 @@ export default function CheckoutPage() {
       if (waWin && !waWin.closed) {
         try { waWin.location.href = waUrl; } catch { waBloqueado = true; try { waWin.close(); } catch { /* ignore */ } }
       }
+      trackCatalogoEvento("checkout", undefined, { pedido_ids: (data.pedido_ids || []).join(","), total: Number(data.total_cup || totalAPagar), items: items.length });
       setPedidoCreado({ ids: data.pedido_ids || [], total: Number(data.total_cup || totalAPagar), waUrl, mensaje, waBloqueado });
       setEnviado(true);
       setMostrarAclaraciones(false);
