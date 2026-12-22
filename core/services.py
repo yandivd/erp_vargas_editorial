@@ -4,6 +4,7 @@ import unicodedata
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Avg, Count, F, Max, Min, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import (
