@@ -715,7 +715,11 @@ def deuda_proveedores_detalle():
                 else ''
             ),
             'tipo': servicio.get_tipo_display(),
-            'proveedor': servicio.proveedor.nombre,
+            'proveedor': (
+                servicio.proveedor.nombre
+                if servicio.proveedor
+                else 'Sin asignar'
+            ),
             'monto': servicio.monto,
         }
         for servicio in impagos_qs

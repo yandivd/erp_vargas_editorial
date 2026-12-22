@@ -31,11 +31,13 @@ import { formatDate, money } from "@/lib/format";
 import {
   construirMensajeConfirmacion,
   estadoStyle,
+  extraerProveedoresRequeridos,
   type CambioEstadoMasivoResultado,
   type EstadoPedido,
   type LotePendienteAsignacion,
   type PedidoConfirmadoMensaje,
   type PedidoListItem,
+  type ProveedoresRequeridos,
 } from "@/lib/pedidos";
 
 type PedidosTableProps = {
@@ -47,6 +49,11 @@ type PedidosTableProps = {
 type Message = {
   type: "success" | "warning";
   text: string;
+};
+
+type SolicitudCambioProveedor = ProveedoresRequeridos & {
+  pedido_ids: number[];
+  estado_id: number;
 };
 
 export default function PedidosTable({
@@ -67,6 +74,10 @@ export default function PedidosTable({
   const [asignaciones, setAsignaciones] = useState<Record<number, string>>({});
   const [asignando, setAsignando] = useState(false);
   const [asignError, setAsignError] = useState<string | null>(null);
+  const [solicitudProveedor, setSolicitudProveedor] =
+    useState<SolicitudCambioProveedor | null>(null);
+  const [proveedorElegido, setProveedorElegido] = useState("");
+  const [proveedorError, setProveedorError] = useState<string | null>(null);
   const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
   const [confirmandoMasivo, setConfirmandoMasivo] = useState(false);
   const [eliminandoId, setEliminandoId] = useState<number | null>(null);
@@ -151,18 +162,28 @@ export default function PedidosTable({
     setError(null);
   }
 
-  async function handleBulkSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleBulkSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    void aplicarCambioMasivo();
+  }
+
+  async function aplicarCambioMasivo(
+    proveedorId?: number,
+    solicitud?: SolicitudCambioProveedor,
+  ) {
     if (loading) {
       return;
     }
 
-    if (!nuevoEstadoId) {
+    const pedidoIds = solicitud?.pedido_ids ?? Array.from(selectedIds);
+    const estadoId = solicitud?.estado_id ?? Number(nuevoEstadoId);
+
+    if (!estadoId) {
       setError("Selecciona el estado al que quieres cambiar.");
       return;
     }
 
-    if (selectedCount === 0) {
+    if (pedidoIds.length === 0) {
       setError("Selecciona al menos un pedido.");
       return;
     }
@@ -176,12 +197,16 @@ export default function PedidosTable({
         {
           method: "POST",
           body: JSON.stringify({
-            pedido_ids: Array.from(selectedIds),
-            estado_id: Number(nuevoEstadoId),
+            pedido_ids: pedidoIds,
+            estado_id: estadoId,
+            ...(proveedorId ? { proveedor_id: proveedorId } : {}),
           }),
         },
       );
 
+      setSolicitudProveedor(null);
+      setProveedorElegido("");
+      setProveedorError(null);
       clearSelection();
       setModalOpen(false);
       setMessage(
@@ -207,6 +232,18 @@ export default function PedidosTable({
 
       router.refresh();
     } catch (requestError) {
+      const requeridos = extraerProveedoresRequeridos(requestError);
+      if (requeridos && requeridos.proveedores.length > 0) {
+        setSolicitudProveedor({
+          ...requeridos,
+          pedido_ids: pedidoIds,
+          estado_id: estadoId,
+        });
+        setProveedorElegido("");
+        setProveedorError(null);
+        setError(null);
+        return;
+      }
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -215,6 +252,21 @@ export default function PedidosTable({
     } finally {
       setLoading(false);
     }
+  }
+
+  function confirmarCambioConProveedor() {
+    if (!solicitudProveedor) {
+      return;
+    }
+    if (!proveedorElegido) {
+      setProveedorError("Selecciona un proveedor.");
+      return;
+    }
+    setProveedorError(null);
+    void aplicarCambioMasivo(
+      Number(proveedorElegido),
+      solicitudProveedor,
+    );
   }
 
   function cerrarAsignacion() {
@@ -863,6 +915,110 @@ export default function PedidosTable({
                   />
                 ) : null}
                 {asignando ? "Asignando..." : "Asignar proveedor"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {solicitudProveedor ? (
+        <div
+          className="fixed inset-0 z-50 flex justify-center overflow-y-auto bg-slate-900/50 p-4 backdrop-blur-sm"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !loading) {
+              setSolicitudProveedor(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="elegir-proveedor-modal-title"
+            className="my-auto w-full max-w-lg rounded-2xl border border-line bg-white p-5 shadow-2xl"
+          >
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div>
+                <h2
+                  id="elegir-proveedor-modal-title"
+                  className="text-lg font-extrabold text-ink"
+                >
+                  Selecciona el proveedor
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  Hay varios proveedores activos. El monto se recalculará con la
+                  tarifa seleccionada antes de aplicar el cambio.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSolicitudProveedor(null)}
+                disabled={loading}
+                className="rounded-lg p-1.5 text-muted transition hover:bg-slate-100 hover:text-ink disabled:cursor-not-allowed"
+                aria-label="Cerrar"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            {proveedorError ? (
+              <div
+                role="alert"
+                className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+              >
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{proveedorError}</span>
+              </div>
+            ) : null}
+
+            <label className="block text-sm font-semibold text-ink" htmlFor="proveedor-cambio-masivo">
+              Proveedor de{" "}
+              {solicitudProveedor.proveedores[0]?.tipo_label ??
+                solicitudProveedor.tipo_servicio}
+            </label>
+            <select
+              id="proveedor-cambio-masivo"
+              value={proveedorElegido}
+              onChange={(event) => {
+                setProveedorElegido(event.target.value);
+                setProveedorError(null);
+              }}
+              disabled={loading}
+              className="mt-3 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
+            >
+              <option value="">Selecciona un proveedor...</option>
+              {solicitudProveedor.proveedores.map((proveedor) => (
+                <option key={proveedor.id} value={String(proveedor.id)}>
+                  {proveedor.nombre}
+                </option>
+              ))}
+            </select>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSolicitudProveedor(null)}
+                disabled={loading}
+                className="rounded-lg border border-line px-4 py-2 text-sm font-semibold text-muted transition hover:bg-slate-50 disabled:cursor-not-allowed"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarCambioConProveedor}
+                disabled={loading || !proveedorElegido}
+                className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? (
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                {loading ? "Aplicando..." : "Aplicar con proveedor"}
               </button>
             </div>
           </div>

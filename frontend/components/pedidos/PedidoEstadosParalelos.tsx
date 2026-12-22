@@ -8,13 +8,20 @@ import { formatDateTime } from "@/lib/format";
 import {
   ESTADOS_PARALELOS_PRODUCCION,
   estadoStyle,
+  extraerProveedoresRequeridos,
   type EstadoParaleloPedido,
   type PedidoDetail,
+  type ProveedoresRequeridos,
 } from "@/lib/pedidos";
 
 type Props = {
   pedidoId: number;
   estadosParalelos: EstadoParaleloPedido[];
+};
+
+type SolicitudProveedorParalelo = ProveedoresRequeridos & {
+  estado: string;
+  notas: string;
 };
 
 export default function PedidoEstadosParalelos({
@@ -26,6 +33,9 @@ export default function PedidoEstadosParalelos({
   const [notas, setNotas] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [solicitudProveedor, setSolicitudProveedor] =
+    useState<SolicitudProveedorParalelo | null>(null);
+  const [proveedorElegido, setProveedorElegido] = useState("");
 
   const activos = new Set(estadosParalelos.map((item) => item.nombre));
   const disponibles = ESTADOS_PARALELOS_PRODUCCION.filter(
@@ -36,6 +46,7 @@ export default function PedidoEstadosParalelos({
     url: string,
     nombreEstado: string,
     notasEstado = "",
+    proveedorId?: number,
   ) {
     setLoading(true);
     setError(null);
@@ -43,12 +54,29 @@ export default function PedidoEstadosParalelos({
     try {
       await apiFetch<PedidoDetail>(url, {
         method: "POST",
-        body: JSON.stringify({ estado: nombreEstado, notas: notasEstado }),
+        body: JSON.stringify({
+          estado: nombreEstado,
+          notas: notasEstado,
+          ...(proveedorId ? { proveedor_id: proveedorId } : {}),
+        }),
       });
+      setSolicitudProveedor(null);
+      setProveedorElegido("");
       setEstado("");
       setNotas("");
       router.refresh();
     } catch (requestError) {
+      const requeridos = extraerProveedoresRequeridos(requestError);
+      if (requeridos && requeridos.proveedores.length > 0) {
+        setSolicitudProveedor({
+          ...requeridos,
+          estado: nombreEstado,
+          notas: notasEstado,
+        });
+        setProveedorElegido("");
+        setError(null);
+        return;
+      }
       setError(
         requestError instanceof Error
           ? requestError.message
@@ -68,6 +96,19 @@ export default function PedidoEstadosParalelos({
       `pedidos/${pedidoId}/activar-estado-paralelo`,
       estado,
       notas.trim(),
+    );
+  }
+
+  function confirmarConProveedor() {
+    if (!solicitudProveedor || !proveedorElegido) {
+      setError("Selecciona un proveedor.");
+      return;
+    }
+    void ejecutar(
+      `pedidos/${pedidoId}/activar-estado-paralelo`,
+      solicitudProveedor.estado,
+      solicitudProveedor.notas,
+      Number(proveedorElegido),
     );
   }
 
@@ -172,6 +213,47 @@ export default function PedidoEstadosParalelos({
           )}
           Activar estado paralelo
         </button>
+
+        {solicitudProveedor ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+            <p className="text-sm font-semibold text-ink">
+              Selecciona proveedor de{" "}
+              {solicitudProveedor.proveedores[0]?.tipo_label ??
+                solicitudProveedor.tipo_servicio}
+            </p>
+            <select
+              value={proveedorElegido}
+              onChange={(event) => setProveedorElegido(event.target.value)}
+              disabled={loading}
+              className="mt-2 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
+            >
+              <option value="">Selecciona un proveedor...</option>
+              {solicitudProveedor.proveedores.map((proveedor) => (
+                <option key={proveedor.id} value={String(proveedor.id)}>
+                  {proveedor.nombre}
+                </option>
+              ))}
+            </select>
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSolicitudProveedor(null)}
+                disabled={loading}
+                className="rounded-lg border border-line px-3 py-2 text-sm font-semibold text-muted transition hover:bg-white disabled:cursor-not-allowed"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarConProveedor}
+                disabled={loading || !proveedorElegido}
+                className="rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Aplicar
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

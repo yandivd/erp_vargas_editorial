@@ -329,9 +329,21 @@ def cambiar_estado(request, pk):
     if request.method == 'POST':
         nuevo_estado = request.POST.get('estado')
         notas = request.POST.get('notas', '')
+        proveedor_id = request.POST.get('proveedor_id') or None
         if nuevo_estado:
-            ServicioPedido.cambiar_estado(pedido, nuevo_estado, usuario=request.user.username, notas=notas)
-            messages.success(request, f'Estado cambiado a {nuevo_estado}')
+            try:
+                ServicioPedido.cambiar_estado(
+                    pedido,
+                    nuevo_estado,
+                    usuario=request.user.username,
+                    notas=notas,
+                    proveedor_id=proveedor_id,
+                )
+                messages.success(request, f'Estado cambiado a {nuevo_estado}')
+            except ProveedorServicioRequerido as error:
+                messages.error(request, str(error))
+            except ValueError as error:
+                messages.error(request, str(error))
     return redirect('pedidos:detalle', pk=pk)
 
 
@@ -340,6 +352,7 @@ def activar_estado_paralelo(request, pk):
     pedido = get_object_or_404(Pedido, pk=pk)
     nombre = request.POST.get('estado', '').strip()
     notas = request.POST.get('notas', '')
+    proveedor_id = request.POST.get('proveedor_id') or None
 
     try:
         ServicioPedido.activar_estado_paralelo(
@@ -347,9 +360,10 @@ def activar_estado_paralelo(request, pk):
             nombre,
             usuario=request.user.username,
             notas=notas,
+            proveedor_id=proveedor_id,
         )
-        messages.success(request, f'Estado paralelo activado: {nombre}')
-    except (Estado.DoesNotExist, ValueError) as error:
+        messages.success(request, f'Se activó el estado paralelo "{nombre}".')
+    except (Estado.DoesNotExist, ValueError, ProveedorServicioRequerido) as error:
         messages.error(request, str(error))
 
     return redirect('pedidos:detalle', pk=pk)

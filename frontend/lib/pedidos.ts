@@ -1,3 +1,5 @@
+import { ApiError } from "@/lib/api";
+
 export type EstadoPedido = {
   id: number;
   nombre: string;
@@ -115,6 +117,25 @@ export type ProveedorOpcion = {
   tipo: string;
   tipo_label: string;
 };
+
+export type ProveedoresRequeridos = {
+  tipo_servicio: string;
+  proveedores: ProveedorOpcion[];
+};
+
+export function extraerProveedoresRequeridos(
+  error: unknown,
+): ProveedoresRequeridos | null {
+  if (!(error instanceof ApiError) || error.status !== 409) {
+    return null;
+  }
+  const detalles = error.details as { data?: ProveedoresRequeridos } | undefined;
+  const datos = detalles?.data;
+  if (!datos || !Array.isArray(datos.proveedores)) {
+    return null;
+  }
+  return datos;
+}
 
 export type LotePendienteAsignacion = {
   lote_id: number;

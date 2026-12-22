@@ -72,6 +72,20 @@ ESTADOS_PARALELOS_POR_SERVICIO = {
     'ENCUADERNADO': ('Pendiente a Encuadernado',),
 }
 
+SERVICIO_POR_ESTADO_PRINCIPAL = {
+    'Pendiente a Carátula': 'PORTADA',
+    'Pendiente a Cantos Pintados': 'CANTOS_PINTADOS',
+    'Pendiente a Encuadernado': 'ENCUADERNADO',
+}
+
+
+class ProveedorServicioRequerido(ValueError):
+    def __init__(self, tipo, proveedores, mensaje=None):
+        self.tipo = tipo
+        self.proveedores = list(proveedores)
+        super().__init__(mensaje or 'Selecciona un proveedor para este servicio.')
+
+
 # ============================================================
 # MENSAJERÍA
 # ============================================================
@@ -608,6 +622,7 @@ class ServicioPedido:
         nombre_estado,
         usuario='',
         notas='',
+        proveedor_id=None,
     ):
         nombre = (nombre_estado or '').strip()
         if nombre not in ESTADOS_PARALELOS_PRODUCCION:
@@ -624,6 +639,19 @@ class ServicioPedido:
                 'El estado ya es el estado principal del pedido.'
             )
 
+        tipo_servicio = SERVICIO_POR_ESTADO_PARALELO.get(nombre)
+        if (
+            tipo_servicio
+            and not ServicioExterno.objects.filter(
+                pedido=pedido,
+                tipo=tipo_servicio,
+            ).exists()
+        ):
+            ServicioPedido._resolver_proveedores_servicio(
+                tipo_servicio,
+                proveedor_id,
+            )
+
         registro, creado = PedidoEstadoParalelo.objects.get_or_create(
             pedido=pedido,
             estado=estado,
@@ -638,6 +666,7 @@ class ServicioPedido:
             ServicioPedido._crear_servicio_para_estado_paralelo(
                 pedido,
                 nombre,
+                proveedor_id,
             )
 
         return registro
@@ -710,14 +739,14 @@ class ServicioPedido:
         return len(registros)
 
     @staticmethod
-    def _crear_servicio_para_estado_paralelo(pedido, nombre_estado):
+    def _crear_servicio_para_estado_paralelo(pedido, nombre_estado, proveedor_id=None):
         tipo = SERVICIO_POR_ESTADO_PARALELO.get(nombre_estado)
         if tipo == 'PORTADA':
-            ServicioPedido.crear_servicio_portada(pedido)
+            ServicioPedido.crear_servicio_portada(pedido, proveedor_id)
         elif tipo == 'CANTOS_PINTADOS':
-            ServicioPedido.crear_servicio_cantos_pintados(pedido)
+            ServicioPedido.crear_servicio_cantos_pintados(pedido, proveedor_id)
         elif tipo == 'ENCUADERNADO':
-            ServicioPedido.crear_servicio_encuadernado(pedido)
+            ServicioPedido.crear_servicio_encuadernado(pedido, proveedor_id)
 
     @staticmethod
     def crear_pedido_por_confirmar(*, cliente_nombre, telefono, provincia='', municipio='', direccion='', notas='', items=None, mensaje_cliente='',
@@ -1136,12 +1165,31 @@ class ServicioPedido:
         return resultado
 
     @staticmethod
-    def cambiar_estado(pedido, nombre_nuevo_estado, usuario='', notas=''):
+    def cambiar_estado(
+        pedido,
+        nombre_nuevo_estado,
+        usuario='',
+        notas='',
+        proveedor_id=None,
+    ):
         estado_anterior = pedido.estado
         nuevo_estado = Estado.objects.get(nombre=nombre_nuevo_estado)
 
         if estado_anterior and estado_anterior.id == nuevo_estado.id:
             return pedido
+
+        tipo_servicio = SERVICIO_POR_ESTADO_PRINCIPAL.get(nuevo_estado.nombre)
+        if (
+            tipo_servicio
+            and not ServicioExterno.objects.filter(
+                pedido=pedido,
+                tipo=tipo_servicio,
+            ).exists()
+        ):
+            ServicioPedido._resolver_proveedores_servicio(
+                tipo_servicio,
+                proveedor_id,
+            )
 
         pedido.estado = nuevo_estado
         if nuevo_estado.nombre == 'Entregado':
@@ -1171,13 +1219,13 @@ class ServicioPedido:
 
         # Acciones automáticas
         if nuevo_estado.nombre == 'Pendiente a Cantos Pintados':
-            ServicioPedido.crear_servicio_cantos_pintados(pedido)
+            ServicioPedido.crear_servicio_cantos_pintados(pedido, proveedor_id)
 
         elif nuevo_estado.nombre == 'Pendiente a Carátula':
-            ServicioPedido.crear_servicio_portada(pedido)
+            ServicioPedido.crear_servicio_portada(pedido, proveedor_id)
 
         elif nuevo_estado.nombre == 'Pendiente a Encuadernado':
-            ServicioPedido.crear_servicio_encuadernado(pedido)
+            ServicioPedido.crear_servicio_encuadernado(pedido, proveedor_id)
 
         elif nuevo_estado.nombre == 'Listo para Entregar':
             ServicioPedido.consumir_materiales(pedido, momento='ENTREGA')
@@ -1240,6 +1288,56 @@ class ServicioPedido:
         )
 
     @staticmethod
+    def _resolver_proveedores_servicio(tipo_servicio, proveedor_id=None):
+        tipo_proveedor = PROVEEDOR_POR_SERVICIO.get(tipo_servicio)
+        if not tipo_proveedor:
+            return []
+        if proveedor_id:
+            proveedor = Proveedor.objects.filter(
+                pk=proveedor_id,
+                tipo=tipo_proveedor,
+                activo=True,
+            ).first()
+            if not proveedor:
+                raise ValueError(
+                    'El proveedor seleccionado no es válido para este servicio.'
+                )
+            return [proveedor]
+
+        proveedores = ServicioPedido._proveedores_activos_para_servicio(
+            tipo_servicio
+        )
+        if not proveedores:
+            raise ProveedorServicioRequerido(
+                tipo_servicio,
+                [],
+                'No hay proveedores activos configurados para este servicio.',
+            )
+        if len(proveedores) > 1:
+            raise ProveedorServicioRequerido(tipo_servicio, proveedores)
+        return proveedores
+
+    @staticmethod
+    def validar_proveedores_para_cambio(pedidos, nombre_estado, proveedor_id=None):
+        tipo_servicio = SERVICIO_POR_ESTADO_PRINCIPAL.get(nombre_estado)
+        if not tipo_servicio:
+            return
+        pedido_ids = [pedido.id for pedido in pedidos]
+        if not pedido_ids:
+            return
+        existentes = set(
+            ServicioExterno.objects.filter(
+                pedido_id__in=pedido_ids,
+                tipo=tipo_servicio,
+            ).values_list('pedido_id', flat=True)
+        )
+        if len(existentes) < len(set(pedido_ids)):
+            ServicioPedido._resolver_proveedores_servicio(
+                tipo_servicio,
+                proveedor_id,
+            )
+
+    @staticmethod
     def monto_servicio_para_proveedor(proveedor, monto_cup=Decimal('0')):
         """Devuelve el monto en CUP para un servicio de un proveedor.
 
@@ -1262,23 +1360,22 @@ class ServicioPedido:
         )
 
     @staticmethod
-    def _crear_servicio_externo(pedido, tipo, monto):
-        """Crea el servicio. Con un solo proveedor asigna el lote; con varios lo deja pendiente."""
+    def _crear_servicio_externo(pedido, tipo, monto, proveedor_id=None):
+        """Crea el servicio con el proveedor resuelto y su lote correspondiente."""
         if ServicioExterno.objects.filter(pedido=pedido, tipo=tipo).exists():
             return
-        proveedores = ServicioPedido._proveedores_activos_para_servicio(tipo)
+        proveedores = ServicioPedido._resolver_proveedores_servicio(
+            tipo,
+            proveedor_id,
+        )
         if not proveedores:
             return
-        if len(proveedores) == 1:
-            proveedor = proveedores[0]
-            monto = ServicioPedido.monto_servicio_para_proveedor(
-                proveedor,
-                monto,
-            )
-            lote = ServicioPedido._obtener_o_crear_lote(proveedor, tipo)
-        else:
-            proveedor = None
-            lote = ServicioPedido._obtener_o_crear_lote_pendiente(tipo)
+        proveedor = proveedores[0]
+        monto = ServicioPedido.monto_servicio_para_proveedor(
+            proveedor,
+            monto,
+        )
+        lote = ServicioPedido._obtener_o_crear_lote(proveedor, tipo)
         ServicioExterno.objects.create(
             pedido=pedido,
             proveedor=proveedor,
@@ -1294,23 +1391,38 @@ class ServicioPedido:
         return ServicioInventario.consumir_materiales_pedido(pedido, momento)
 
     @staticmethod
-    def crear_servicio_portada(pedido):
+    def crear_servicio_portada(pedido, proveedor_id=None):
         monto = Parametro.get('precio_portada', Decimal('1120.40'))
-        ServicioPedido._crear_servicio_externo(pedido, 'PORTADA', monto)
+        ServicioPedido._crear_servicio_externo(
+            pedido,
+            'PORTADA',
+            monto,
+            proveedor_id,
+        )
 
     @staticmethod
-    def crear_servicio_encuadernado(pedido):
+    def crear_servicio_encuadernado(pedido, proveedor_id=None):
         paginas_grueso = int(Parametro.get('paginas_para_grueso', 300) or 300)
         if pedido.paginas > paginas_grueso:
             monto = Parametro.get('precio_encuadernacion_grueso', 500)
         else:
             monto = Parametro.get('precio_encuadernacion', 500)
-        ServicioPedido._crear_servicio_externo(pedido, 'ENCUADERNADO', monto)
+        ServicioPedido._crear_servicio_externo(
+            pedido,
+            'ENCUADERNADO',
+            monto,
+            proveedor_id,
+        )
 
     @staticmethod
-    def crear_servicio_cantos_pintados(pedido):
+    def crear_servicio_cantos_pintados(pedido, proveedor_id=None):
         monto = Parametro.get('precio_cantos_pintados', 2500)
-        ServicioPedido._crear_servicio_externo(pedido, 'CANTOS_PINTADOS', monto)
+        ServicioPedido._crear_servicio_externo(
+            pedido,
+            'CANTOS_PINTADOS',
+            monto,
+            proveedor_id,
+        )
 
     @staticmethod
     def cobrar_saldo(pedido):

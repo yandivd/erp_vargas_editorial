@@ -80,6 +80,7 @@ from pedidos.models import (
 from pedidos.services import (
     PROVEEDOR_POR_SERVICIO,
     CosteadorPedido,
+    ProveedorServicioRequerido,
     ServicioPedido,
     costo_mensajeria_para_cliente,
     costo_mensajeria_para_municipio,
@@ -247,6 +248,18 @@ def _primer_error_serializer(errors):
             return str(value[0])
         return str(value)
     return 'Datos inválidos.'
+
+
+def _proveedores_para_seleccion(proveedores):
+    return [
+        {
+            'id': proveedor.id,
+            'nombre': proveedor.nombre,
+            'tipo': proveedor.tipo,
+            'tipo_label': proveedor.get_tipo_display(),
+        }
+        for proveedor in proveedores
+    ]
 
 
 def _datos_mensaje_confirmacion(pedido):
@@ -2481,11 +2494,24 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                     datos['estado'],
                     usuario=request.user.username,
                     notas=datos.get('notas', ''),
+                    proveedor_id=datos.get('proveedor_id'),
                 )
         except Estado.DoesNotExist:
             return Response(
                 {'ok': False, 'error': 'El estado indicado no existe.'},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        except ProveedorServicioRequerido as error:
+            return Response(
+                {
+                    'ok': False,
+                    'error': str(error),
+                    'data': {
+                        'tipo_servicio': error.tipo,
+                        'proveedores': _proveedores_para_seleccion(error.proveedores),
+                    },
+                },
+                status=status.HTTP_409_CONFLICT,
             )
         except ValueError as error:
             return Response(
@@ -2522,11 +2548,24 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                     datos['estado'],
                     usuario=request.user.username,
                     notas=datos.get('notas', ''),
+                    proveedor_id=datos.get('proveedor_id'),
                 )
         except Estado.DoesNotExist:
             return Response(
                 {'ok': False, 'error': 'El estado indicado no existe.'},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        except ProveedorServicioRequerido as error:
+            return Response(
+                {
+                    'ok': False,
+                    'error': str(error),
+                    'data': {
+                        'tipo_servicio': error.tipo,
+                        'proveedores': _proveedores_para_seleccion(error.proveedores),
+                    },
+                },
+                status=status.HTTP_409_CONFLICT,
             )
         except ValueError as error:
             return Response(
@@ -2613,6 +2652,30 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
             .select_related('estado')
             .order_by('id')
         )
+        try:
+            ServicioPedido.validar_proveedores_para_cambio(
+                pedidos,
+                nuevo_estado.nombre,
+                datos.get('proveedor_id'),
+            )
+        except ProveedorServicioRequerido as error:
+            return Response(
+                {
+                    'ok': False,
+                    'error': str(error),
+                    'data': {
+                        'tipo_servicio': error.tipo,
+                        'proveedores': _proveedores_para_seleccion(error.proveedores),
+                    },
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        except ValueError as error:
+            return Response(
+                {'ok': False, 'error': str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         encontrados = {pedido.id for pedido in pedidos}
         errores = [
             f'Pedido {pedido_id}: no encontrado.'
@@ -2632,6 +2695,7 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                     nuevo_estado.nombre,
                     usuario=request.user.username,
                     notas=datos.get('notas') or 'Cambio masivo',
+                    proveedor_id=datos.get('proveedor_id'),
                 )
                 actualizados += 1
             except Exception as error:
@@ -3637,6 +3701,11 @@ def proveedor_lote_pagar(request, lote_id):
         if lote.estado == 'CANCELADO':
             return Response(
                 {'ok': False, 'error': 'No se puede pagar un lote cancelado.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not lote.proveedor_id:
+            return Response(
+                {'ok': False, 'error': 'El lote está pendiente de asignación de proveedor.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
