@@ -752,6 +752,22 @@ def catalogo_libro(request, pk):
     return Response({'ok': True, 'data': _libro_publico_data(libro, request)})
 
 
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def catalogo_consejos(request):
+    from core.models import ConsejoCatalogo
+
+    consejos = ConsejoCatalogo.objects.filter(activo=True).order_by('orden', 'id')
+    return Response({
+        'ok': True,
+        'data': [
+            {'id': consejo.id, 'texto': consejo.texto}
+            for consejo in consejos
+        ],
+    })
+
+
 def _catalogo_sesion_hash(request, payload=None):
     # Identificador anónimo estable por cliente para dedupe simple.
     raw = (
@@ -2241,6 +2257,27 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
 
             cantidad_pedidos = max(1, int(data.get('cantidad') or 1))
             pedidos_creados = []
+            tipo_entrega = data.get('tipo_entrega') or 'DOMICILIO_PROPIO'
+            es_otra = tipo_entrega == 'DOMICILIO_OTRO'
+            if tipo_entrega == 'LOCAL':
+                direccion_final = ''
+                direccion_entrega_completa = ''
+                telefono_entrega = cliente.telefono or ''
+            else:
+                partes_dir = []
+                if data.get('calle'):
+                    partes_dir.append(f"Calle {data.get('calle')}")
+                if data.get('entre_calles'):
+                    partes_dir.append(f"e/ {data.get('entre_calles')}")
+                if data.get('es_edificio') and data.get('edificio'):
+                    partes_dir.append(f"Edif. {data.get('edificio')}")
+                if data.get('apto_o_casa'):
+                    partes_dir.append(("Apto " if data.get('es_edificio') else "Casa ") + data.get('apto_o_casa'))
+                direccion_final = ', '.join(partes_dir).strip() or (data.get('cliente_direccion') or '')
+                direccion_entrega_completa = data.get('direccion_receptor') or direccion_final
+                telefono_alt = (data.get('telefono') or '').strip()
+                telefono_entrega = data.get('telefono_receptor') if es_otra else (telefono_alt or cliente.telefono or '')
+
             for idx in range(cantidad_pedidos):
                 siguiente_ref = _siguiente_referencia()
                 bono_pedido = bono_solicitado if idx == 0 else Decimal('0')
@@ -2258,6 +2295,17 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                     codigo_descuento=cod_obj,
                     anticipo_requerido=anticipo,
                     estado=estado_inicial,
+                    tipo_entrega=tipo_entrega,
+                    direccion_entrega=direccion_final,
+                    telefono_entrega=telefono_entrega,
+                    calle='' if tipo_entrega == 'LOCAL' else (data.get('calle') or ''),
+                    entre_calles='' if tipo_entrega == 'LOCAL' else (data.get('entre_calles') or ''),
+                    edificio='' if tipo_entrega == 'LOCAL' or not data.get('es_edificio') else (data.get('edificio') or ''),
+                    apto_o_casa='' if tipo_entrega == 'LOCAL' else (data.get('apto_o_casa') or ''),
+                    es_edificio=False if tipo_entrega == 'LOCAL' else bool(data.get('es_edificio')),
+                    nombre_receptor=data.get('nombre_receptor') if es_otra else '',
+                    telefono_receptor=data.get('telefono_receptor') if es_otra else '',
+                    direccion_entrega_completa=direccion_entrega_completa,
                     notas=data.get('notas') or '',
                     referencia_externa=siguiente_ref,
                 )

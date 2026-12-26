@@ -3208,7 +3208,10 @@ def dashboard_analytics_catalogo(desde=None, hasta=None, limit=10):
 
 
 def dashboard_produccion(desde=None, hasta=None):
-    pedidos = Pedido.objects.filter(cliente__isnull=False, es_historico=False)
+    pedidos = Pedido.objects.filter(
+        cliente__isnull=False,
+        es_historico=False,
+    ).exclude(estado__nombre='Por Confirmar')
     if desde:
         pedidos = pedidos.filter(fecha_pedido__date__gte=desde)
     if hasta:

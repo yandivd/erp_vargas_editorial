@@ -119,6 +119,18 @@ export default function NuevoPedidoModal() {
   const [nuevoClienteDireccion, setNuevoClienteDireccion] = useState("");
   const [nuevoClienteProvincia, setNuevoClienteProvincia] = useState("");
   const [nuevoClienteMunicipio, setNuevoClienteMunicipio] = useState("");
+  const [tipoEntrega, setTipoEntrega] = useState<
+    "DOMICILIO_PROPIO" | "DOMICILIO_OTRO" | "LOCAL"
+  >("DOMICILIO_PROPIO");
+  const [telefonoAlternativo, setTelefonoAlternativo] = useState("");
+  const [calle, setCalle] = useState("");
+  const [entreCalle1, setEntreCalle1] = useState("");
+  const [entreCalle2, setEntreCalle2] = useState("");
+  const [esEdificio, setEsEdificio] = useState(false);
+  const [edificio, setEdificio] = useState("");
+  const [aptoOCasa, setAptoOCasa] = useState("");
+  const [nombreReceptor, setNombreReceptor] = useState("");
+  const [telefonoReceptor, setTelefonoReceptor] = useState("");
 
   const [modoLibro, setModoLibro] = useState<ModoLibro>("existente");
   const [libroId, setLibroId] = useState("");
@@ -514,6 +526,16 @@ export default function NuevoPedidoModal() {
     setNuevoClienteDireccion("");
     setNuevoClienteProvincia("");
     setNuevoClienteMunicipio("");
+    setTipoEntrega("DOMICILIO_PROPIO");
+    setTelefonoAlternativo("");
+    setCalle("");
+    setEntreCalle1("");
+    setEntreCalle2("");
+    setEsEdificio(false);
+    setEdificio("");
+    setAptoOCasa("");
+    setNombreReceptor("");
+    setTelefonoReceptor("");
     setModoLibro("existente");
     setLibroId("");
     setLibroSeleccionado(null);
@@ -891,6 +913,24 @@ export default function NuevoPedidoModal() {
       setSubmitError("No hay una tasa de cambio válida para el anticipo en USD.");
       return;
     }
+    if (tipoEntrega !== "LOCAL") {
+      if (!nuevoClienteProvincia || !nuevoClienteMunicipio) {
+        setSubmitError("Selecciona provincia y municipio de entrega.");
+        return;
+      }
+      if (!calle.trim() || !entreCalle1.trim() || !entreCalle2.trim() || !aptoOCasa.trim()) {
+        setSubmitError("Completa la dirección de entrega (calle, entre calles y casa/apto).");
+        return;
+      }
+      if (esEdificio && !edificio.trim()) {
+        setSubmitError("Indica el edificio.");
+        return;
+      }
+      if (tipoEntrega === "DOMICILIO_OTRO" && (!nombreReceptor.trim() || !telefonoReceptor.trim())) {
+        setSubmitError("Completa nombre y teléfono de quien recibe.");
+        return;
+      }
+    }
 
     setSaving(true);
     setSubmitError(null);
@@ -906,10 +946,8 @@ export default function NuevoPedidoModal() {
             modoCliente === "nuevo" ? nuevoClienteTelefono.trim() : "",
           cliente_direccion:
             modoCliente === "nuevo" ? nuevoClienteDireccion.trim() : "",
-          cliente_provincia:
-            modoCliente === "nuevo" ? nuevoClienteProvincia : "",
-          cliente_municipio:
-            modoCliente === "nuevo" ? nuevoClienteMunicipio : "",
+          cliente_provincia: nuevoClienteProvincia,
+          cliente_municipio: nuevoClienteMunicipio,
           libro_id: modoLibro === "nuevo" ? null : Number(libroId),
           libro_titulo:
             modoLibro === "nuevo" ? nuevoLibroTitulo.trim() : "",
@@ -932,6 +970,19 @@ export default function NuevoPedidoModal() {
             ? Number(descuentoAplicado || 0)
             : 0,
           bono_fidelidad_aplicado: bonoActivo ? Number(bonoMonto || 0) : 0,
+          tipo_entrega: tipoEntrega,
+          calle: tipoEntrega === "LOCAL" ? "" : calle.trim(),
+          entre_calles:
+            tipoEntrega === "LOCAL"
+              ? ""
+              : [entreCalle1.trim(), entreCalle2.trim()].filter(Boolean).join(" y "),
+          edificio: tipoEntrega !== "LOCAL" && esEdificio ? edificio.trim() : "",
+          apto_o_casa: tipoEntrega === "LOCAL" ? "" : aptoOCasa.trim(),
+          es_edificio: tipoEntrega !== "LOCAL" && esEdificio,
+          entrega_otra_persona: tipoEntrega === "DOMICILIO_OTRO",
+          nombre_receptor: tipoEntrega === "DOMICILIO_OTRO" ? nombreReceptor.trim() : "",
+          telefono_receptor: tipoEntrega === "DOMICILIO_OTRO" ? telefonoReceptor.trim() : "",
+          telefono: telefonoAlternativo.trim(),
         }),
       });
 
@@ -1100,72 +1151,96 @@ export default function NuevoPedidoModal() {
                           className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
                         />
                       </div>
+
                       <div>
-                        <label
-                          htmlFor="nuevo-cliente-provincia"
-                          className="mb-1.5 block text-sm font-semibold text-ink"
-                        >
-                          Provincia
-                        </label>
-                        <select
-                          id="nuevo-cliente-provincia"
-                          value={nuevoClienteProvincia}
-                          onChange={(event) => {
-                            setNuevoClienteProvincia(event.target.value);
-                            setNuevoClienteMunicipio("");
-                          }}
-                          className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
-                        >
-                          <option value="">Sin especificar</option>
-                          {PROVINCIAS.map((provincia) => (
-                            <option key={provincia} value={provincia}>
-                              {provincia}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="nuevo-cliente-municipio"
-                          className="mb-1.5 block text-sm font-semibold text-ink"
-                        >
-                          Municipio
-                        </label>
-                        <select
-                          id="nuevo-cliente-municipio"
-                          value={nuevoClienteMunicipio}
-                          onChange={(event) =>
-                            setNuevoClienteMunicipio(event.target.value)
-                          }
-                          disabled={!nuevoClienteProvincia}
-                          className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50"
-                        >
-                          <option value="">Sin especificar</option>
-                          {municipiosNuevoCliente.map((municipio) => (
-                            <option key={municipio} value={municipio}>
-                              {municipio}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label
-                          htmlFor="nuevo-cliente-direccion"
-                          className="mb-1.5 block text-sm font-semibold text-ink"
-                        >
-                          Dirección
-                        </label>
-                        <input
-                          id="nuevo-cliente-direccion"
-                          type="text"
-                          value={nuevoClienteDireccion}
-                          onChange={(event) =>
-                            setNuevoClienteDireccion(event.target.value)
-                          }
-                          className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
-                        />
+                        <label htmlFor="telefono-alternativo" className="mb-1.5 block text-sm font-semibold text-ink">Teléfono alternativo</label>
+                        <input id="telefono-alternativo" type="text" value={telefonoAlternativo} onChange={(e)=>setTelefonoAlternativo(e.target.value)} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20" />
                       </div>
                     </div>
+                  )}
+                </section>
+
+                <section className="space-y-3 rounded-xl border border-line bg-white p-4">
+                  <h3 className="flex items-center gap-2 text-base font-bold text-ink">
+                    <UserRound className="h-5 w-5 text-brand" aria-hidden="true" />
+                    Entrega
+                  </h3>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {([
+                      ["DOMICILIO_PROPIO", "Lo recojo yo mismo"],
+                      ["DOMICILIO_OTRO", "Lo recoge otra persona"],
+                      ["LOCAL", "Recoger en el local"],
+                    ] as const).map(([v, l]) => (
+                      <label key={v} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${tipoEntrega===v?"border-brand bg-white text-ink":"border-slate-200 text-muted"}`}>
+                        <input type="radio" name="tipoEntrega" checked={tipoEntrega===v} onChange={()=>setTipoEntrega(v)} className="h-4 w-4 accent-brand" />
+                        {l}
+                      </label>
+                    ))}
+                  </div>
+
+                  {tipoEntrega !== "LOCAL" ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="provincia-entrega" className="mb-1.5 block text-sm font-semibold text-ink">Provincia *</label>
+                          <select id="provincia-entrega" value={nuevoClienteProvincia} onChange={(e)=>{setNuevoClienteProvincia(e.target.value); setNuevoClienteMunicipio("");}} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20">
+                            <option value="">Selecciona provincia</option>
+                            {PROVINCIAS.map((p)=>(<option key={p} value={p}>{p}</option>))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="municipio-entrega" className="mb-1.5 block text-sm font-semibold text-ink">Municipio *</label>
+                          <select id="municipio-entrega" value={nuevoClienteMunicipio} onChange={(e)=>setNuevoClienteMunicipio(e.target.value)} disabled={!nuevoClienteProvincia} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 disabled:bg-slate-50">
+                            <option value="">{nuevoClienteProvincia ? "Selecciona municipio" : "Selecciona provincia primero"}</option>
+                            {municipiosNuevoCliente.map((m)=>(<option key={m} value={m}>{m}</option>))}
+                          </select>
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor="calle-entrega" className="mb-1.5 block text-sm font-semibold text-ink">Calle *</label>
+                        <input id="calle-entrega" value={calle} onChange={(e)=>setCalle(e.target.value)} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20" />
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="entre1-entrega" className="mb-1.5 block text-sm font-semibold text-ink">Entre calle 1 *</label>
+                          <input id="entre1-entrega" value={entreCalle1} onChange={(e)=>setEntreCalle1(e.target.value)} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20" />
+                        </div>
+                        <div>
+                          <label htmlFor="entre2-entrega" className="mb-1.5 block text-sm font-semibold text-ink">Entre calle 2 *</label>
+                          <input id="entre2-entrega" value={entreCalle2} onChange={(e)=>setEntreCalle2(e.target.value)} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20" />
+                        </div>
+                      </div>
+                      <label className="flex items-center gap-2 text-sm font-semibold text-ink">
+                        <input type="checkbox" checked={esEdificio} onChange={(e)=>setEsEdificio(e.target.checked)} className="h-4 w-4 accent-brand" />
+                        ¿Es edificio?
+                      </label>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {esEdificio ? (
+                          <div>
+                            <label htmlFor="edificio-entrega" className="mb-1.5 block text-sm font-semibold text-ink">Edificio *</label>
+                            <input id="edificio-entrega" value={edificio} onChange={(e)=>setEdificio(e.target.value)} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20" />
+                          </div>
+                        ) : null}
+                        <div>
+                          <label htmlFor="apto-entrega" className="mb-1.5 block text-sm font-semibold text-ink">{esEdificio ? "Apartamento *" : "Número de casa *"}</label>
+                          <input id="apto-entrega" value={aptoOCasa} onChange={(e)=>setAptoOCasa(e.target.value)} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20" />
+                        </div>
+                      </div>
+                      {tipoEntrega === "DOMICILIO_OTRO" ? (
+                        <div className="grid grid-cols-1 gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:grid-cols-2">
+                          <div>
+                            <label htmlFor="receptor-nombre" className="mb-1.5 block text-sm font-semibold text-ink">Nombre de quien recibe *</label>
+                            <input id="receptor-nombre" value={nombreReceptor} onChange={(e)=>setNombreReceptor(e.target.value)} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20" />
+                          </div>
+                          <div>
+                            <label htmlFor="receptor-telefono" className="mb-1.5 block text-sm font-semibold text-ink">Teléfono de quien recibe *</label>
+                            <input id="receptor-telefono" value={telefonoReceptor} onChange={(e)=>setTelefonoReceptor(e.target.value)} className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20" />
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Recogida en el local. No requiere dirección de mensajería.</p>
                   )}
                 </section>
 

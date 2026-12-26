@@ -1,6 +1,6 @@
 <!-- templates/finanzas/_tabla_caja.html -->
 <div class="table-responsive">
-    <table class="table table-hover mb-0 datatable" id="tabla-caja">
+    <table class="table table-hover mb-0 datatable" id="tabla-caja" data-order='[[0,"desc"]]'>
         <thead class="table-light">
             <tr>
                 <th>Fecha</th>
@@ -13,7 +13,7 @@
         <tbody>
             {% for mov in movimientos %}
             <tr>
-                <td>{{ mov.fecha|date:"d/m/Y H:i" }}</td>
+                <td data-order="{{ mov.fecha|date:'YmdHis' }}">{{ mov.fecha|date:"d/m/Y H:i" }}</td>
                 <td>
                     {% if mov.categoria == 'COMPRA_DIVISA' or mov.categoria == 'VENTA_DIVISA' %}
                         <span class="badge bg-secondary">Transferencia</span>

@@ -619,6 +619,20 @@ class PedidoCreateSerializer(serializers.Serializer):
     cliente_direccion = serializers.CharField(required=False, allow_blank=True)
     cliente_provincia = serializers.CharField(required=False, allow_blank=True)
     cliente_municipio = serializers.CharField(required=False, allow_blank=True)
+    tipo_entrega = serializers.ChoiceField(
+        choices=['DOMICILIO_PROPIO', 'DOMICILIO_OTRO', 'LOCAL'],
+        required=False,
+        default='DOMICILIO_PROPIO',
+    )
+    entrega_otra_persona = serializers.BooleanField(required=False, default=False)
+    calle = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+    entre_calles = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+    edificio = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
+    apto_o_casa = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
+    es_edificio = serializers.BooleanField(required=False, default=False)
+    nombre_receptor = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+    telefono_receptor = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
+    direccion_receptor = serializers.CharField(required=False, allow_blank=True, default='')
     libro_id = serializers.IntegerField(required=False, allow_null=True)
     libro_titulo = serializers.CharField(required=False, allow_blank=True)
     libro_autor = serializers.CharField(required=False, allow_blank=True)
@@ -687,9 +701,20 @@ class PedidoCreateSerializer(serializers.Serializer):
                 'El bono de fidelidad solo aplica a clientes registrados.'
             )
 
+        tipo_entrega = (attrs.get('tipo_entrega') or 'DOMICILIO_PROPIO').strip().upper()
+        if attrs.get('entrega_otra_persona'):
+            tipo_entrega = 'DOMICILIO_OTRO'
+        if tipo_entrega not in ('DOMICILIO_PROPIO', 'DOMICILIO_OTRO', 'LOCAL'):
+            tipo_entrega = 'DOMICILIO_PROPIO'
+        attrs['tipo_entrega'] = tipo_entrega
+        attrs['entrega_otra_persona'] = tipo_entrega == 'DOMICILIO_OTRO'
+
+        for campo in ('cliente_provincia', 'cliente_municipio', 'cliente_direccion', 'calle', 'entre_calles', 'edificio', 'apto_o_casa', 'nombre_receptor', 'telefono_receptor', 'direccion_receptor'):
+            attrs[campo] = (attrs.get(campo) or '').strip()
+
         if not attrs.get('cliente_id'):
-            provincia = (attrs.get('cliente_provincia') or '').strip()
-            municipio = (attrs.get('cliente_municipio') or '').strip()
+            provincia = attrs.get('cliente_provincia') or ''
+            municipio = attrs.get('cliente_municipio') or ''
 
             if provincia and provincia not in PROVINCIAS:
                 raise serializers.ValidationError({
@@ -714,6 +739,16 @@ class PedidoCreateSerializer(serializers.Serializer):
 
             attrs['cliente_provincia'] = provincia
             attrs['cliente_municipio'] = municipio
+
+        if tipo_entrega != 'LOCAL':
+            if not attrs.get('cliente_provincia') or not attrs.get('cliente_municipio'):
+                raise serializers.ValidationError('Selecciona provincia y municipio para la entrega.')
+            if not attrs.get('calle') or not attrs.get('entre_calles') or not attrs.get('apto_o_casa'):
+                raise serializers.ValidationError('Completa la dirección de entrega (calle, entre calles y número).')
+            if attrs.get('es_edificio') and not attrs.get('edificio'):
+                raise serializers.ValidationError({'edificio': 'Indica el nombre/número del edificio.'})
+            if tipo_entrega == 'DOMICILIO_OTRO' and (not attrs.get('nombre_receptor') or not attrs.get('telefono_receptor')):
+                raise serializers.ValidationError('Completa los datos de quien recibe.')
 
         monto_anticipo = attrs.get('monto_anticipo')
         if monto_anticipo is None:
