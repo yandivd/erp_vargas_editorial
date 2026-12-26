@@ -967,6 +967,8 @@ class ServicioPedido:
                 usuario=usuario,
                 notas='Pago confirmado desde panel (pedido web)',
             )
+            # Consumo de esquineros al confirmar pago (4 por libro si aplica).
+            ServicioPedido.consumir_materiales(pedido, momento='CONFIRMACION')
 
             if pedido.cliente_id:
                 ServicioPedido._upsert_lead_checkout(

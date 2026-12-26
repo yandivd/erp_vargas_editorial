@@ -106,26 +106,40 @@ class ServicioInventario:
     
     @staticmethod
     def consumir_materiales_pedido(pedido, momento=None):
-        """Consume esquineros al entregar si el pedido los lleva o tiene cantos tintados.
-        
-        Los cantos tintados incluyen esquineros. Hojas, tinta y pegamento se
-        controlan manualmente.
+        """Consume esquineros cuando corresponde.
+
+        Los cantos tintados incluyen esquineros. Se consume al confirmar un pedido
+        confirmado por pago o, por compatibilidad, al entregar si aún no se consumió.
         """
         from core.models import Parametro
         from decimal import Decimal
 
         movimientos = []
 
-        # Solo esquineros, y solo en el momento de entrega
-        if momento in (None, 'ENTREGA', 'ESQUINEROS'):
-            if pedido.lleva_esquineros or pedido.lleva_cantos_tintados:
-                material_esq = Material.objects.filter(nombre__iexact='esquineros', activo=True).first()
-                if material_esq:
-                    cant_esq = Decimal(str(Parametro.get('esquineros_por_libro', 4)))
-                    mov = ServicioInventario.registrar_consumo(
-                        material_esq, cant_esq, pedido,
-                        motivo=f'Esquineros: {pedido.libro.titulo}'
-                    )
-                    movimientos.append(mov)
+        if momento not in (None, 'CONFIRMACION', 'ENTREGA', 'ESQUINEROS'):
+            return movimientos
+
+        if not (pedido.lleva_esquineros or pedido.lleva_cantos_tintados):
+            return movimientos
+
+        material_esq = Material.objects.filter(nombre__iexact='esquineros', activo=True).first()
+        if not material_esq:
+            return movimientos
+
+        ya_consumido = MovimientoInventario.objects.filter(
+            material=material_esq,
+            pedido=pedido,
+            tipo='SALIDA',
+            anulado=False,
+        ).exists()
+        if ya_consumido:
+            return movimientos
+
+        cant_esq = Decimal(str(Parametro.get('esquineros_por_libro', 4))) * Decimal(str(pedido.cantidad or 1))
+        mov = ServicioInventario.registrar_consumo(
+            material_esq, cant_esq, pedido,
+            motivo=f'Esquineros: {pedido.libro.titulo}'
+        )
+        movimientos.append(mov)
 
         return movimientos
