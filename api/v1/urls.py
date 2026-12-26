@@ -99,6 +99,12 @@ urlpatterns = [
     path('configuracion/parametros/', views.configuracion_parametros, name='configuracion_parametros'),
     path('configuracion/acabados/', views.configuracion_acabados, name='configuracion_acabados'),
     path('configuracion/catalogo/', views.configuracion_catalogo, name='configuracion_catalogo'),
+    path('configuracion/consejos/', views.configuracion_consejos, name='configuracion_consejos'),
+    path(
+        'configuracion/consejos/<int:pk>/',
+        views.configuracion_consejo_detalle,
+        name='configuracion_consejo_detalle',
+    ),
     path('configuracion/mensajeria/', views.configuracion_mensajeria, name='configuracion_mensajeria'),
     path('configuracion/db-editor/', views.db_editor, name='db_editor'),
     path('configuracion/db-editor/anular/', views.db_editor_anular, name='db_editor_anular'),

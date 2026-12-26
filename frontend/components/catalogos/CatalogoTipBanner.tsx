@@ -10,21 +10,31 @@ type Consejo = {
 
 const STORAGE_KEY = "vargas_catalogo_consejos_vistos_v1";
 
-function leerVistos(): number[] {
+function huellaConsejo(consejo: Consejo): string {
+  const texto = consejo.texto.trim();
+  let hash = 2166136261;
+  for (let i = 0; i < texto.length; i += 1) {
+    hash ^= texto.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${consejo.id}:${(hash >>> 0).toString(36)}`;
+}
+
+function leerVistos(): string[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((v): v is number => Number.isInteger(v));
+    return parsed.filter((v): v is string => typeof v === "string");
   } catch {
     return [];
   }
 }
 
-function guardarVistos(ids: number[]) {
+function guardarVistos(claves: string[]) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(claves));
   } catch {
     // Ignorar errores de almacenamiento.
   }
@@ -48,7 +58,7 @@ export default function CatalogoTipBanner() {
 
         const vistos = new Set(leerVistos());
         const pendientes = (payload.data as Consejo[]).filter(
-          (c) => c && Number.isInteger(c.id) && typeof c.texto === "string" && c.texto.trim() && !vistos.has(c.id),
+          (c) => c && Number.isInteger(c.id) && typeof c.texto === "string" && c.texto.trim() && !vistos.has(huellaConsejo(c)),
         );
         if (pendientes.length > 0) {
           window.setTimeout(() => setCola(pendientes), 0);
@@ -66,7 +76,7 @@ export default function CatalogoTipBanner() {
     const actual = cola[0];
     if (!actual) return;
     const vistos = new Set(leerVistos());
-    vistos.add(actual.id);
+    vistos.add(huellaConsejo(actual));
     guardarVistos([...vistos]);
     setCola((prev) => prev.slice(1));
   }

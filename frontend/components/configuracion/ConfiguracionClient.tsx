@@ -2,24 +2,30 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ImageIcon, ListFilter, Save, Trash2 } from "lucide-react";
+import { ImageIcon, Lightbulb, ListFilter, Save, Trash2 } from "lucide-react";
 import {
   crearBanner,
+  crearConsejo,
   eliminarBanner,
+  eliminarConsejo,
   fetchAcabadosConfig,
   fetchBannersAdmin,
   fetchCatalogoConfig,
+  fetchConsejosAdmin,
   fetchParametros,
   fetchTemaCatalogo,
   guardarAcabadosConfig,
   guardarBanner,
   guardarCatalogoConfig,
+  guardarConsejo,
   guardarParametros,
   guardarTemaCatalogo,
   type AcabadosConfig,
   type BannerAdmin,
   type BannerInput,
   type CatalogoConfig,
+  type ConsejoAdmin,
+  type ConsejoInput,
   type ParametroEditable,
   type TemaCatalogo,
 } from "@/lib/configuracion";
@@ -29,6 +35,7 @@ import DbEditor from "./DbEditor";
 type Seccion =
   | "parametros"
   | "banners"
+  | "consejos"
   | "tema"
   | "acabados"
   | "catalogo"
@@ -91,6 +98,22 @@ function datosBanner(borrador: BorradorBanner): BannerInput {
   };
 }
 
+function borradorDeConsejo(consejo: ConsejoAdmin): ConsejoInput {
+  return {
+    texto: consejo.texto,
+    activo: consejo.activo,
+    orden: String(consejo.orden),
+  };
+}
+
+function datosConsejo(borrador: ConsejoInput): ConsejoInput {
+  return {
+    texto: borrador.texto.trim(),
+    activo: borrador.activo,
+    orden: borrador.orden || "0",
+  };
+}
+
 export default function ConfiguracionClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -100,6 +123,13 @@ export default function ConfiguracionClient() {
   const [parametros, setParametros] = useState<ParametroEditable[]>([]);
   const [banners, setBanners] = useState<BannerAdmin[]>([]);
   const [borradores, setBorradores] = useState<Record<number, BorradorBanner>>({});
+  const [consejos, setConsejos] = useState<ConsejoAdmin[]>([]);
+  const [borradoresConsejos, setBorradoresConsejos] = useState<Record<number, ConsejoInput>>({});
+  const [nuevoConsejo, setNuevoConsejo] = useState<ConsejoInput>({
+    texto: "",
+    activo: true,
+    orden: "0",
+  });
   const [nuevoBanner, setNuevoBanner] = useState<BorradorBanner>({
     titulo: "",
     activo: true,
@@ -118,9 +148,10 @@ export default function ConfiguracionClient() {
     setCargando(true);
     setError(null);
     try {
-      const [parametrosData, bannersData, temaData, acabadosData, catalogoData] = await Promise.all([
+      const [parametrosData, bannersData, consejosData, temaData, acabadosData, catalogoData] = await Promise.all([
         fetchParametros(),
         fetchBannersAdmin(),
+        fetchConsejosAdmin(),
         fetchTemaCatalogo(),
         fetchAcabadosConfig(),
         fetchCatalogoConfig(),
@@ -143,6 +174,10 @@ export default function ConfiguracionClient() {
       setBanners(bannersData);
       setBorradores(
         Object.fromEntries(bannersData.map((banner) => [banner.id, borradorDe(banner)])),
+      );
+      setConsejos(consejosData);
+      setBorradoresConsejos(
+        Object.fromEntries(consejosData.map((consejo) => [consejo.id, borradorDeConsejo(consejo)])),
       );
       setTema(temaData);
       setAcabados(acabadosData);
@@ -245,6 +280,67 @@ export default function ConfiguracionClient() {
     }
   }
 
+  async function guardarConsejoActual(id: number) {
+    const borrador = borradoresConsejos[id];
+    if (!borrador) return;
+    if (!borrador.texto.trim()) {
+      setError("Escribe el texto del consejo.");
+      return;
+    }
+    setGuardando(true);
+    setError(null);
+    setMensaje(null);
+    try {
+      await guardarConsejo(id, datosConsejo(borrador));
+      setMensaje("Consejo actualizado. Se mostrará una vez a quienes aún no lo hayan visto con este texto.");
+      await cargar();
+      router.refresh();
+    } catch (requestError) {
+      mensajeError(requestError, "No se pudo guardar el consejo.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function crearConsejoActual(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!nuevoConsejo.texto.trim()) {
+      setError("Escribe el texto del consejo.");
+      return;
+    }
+    setGuardando(true);
+    setError(null);
+    setMensaje(null);
+    try {
+      await crearConsejo(datosConsejo(nuevoConsejo));
+      setNuevoConsejo({ texto: "", activo: true, orden: "0" });
+      setMensaje("Consejo creado.");
+      await cargar();
+      router.refresh();
+    } catch (requestError) {
+      mensajeError(requestError, "No se pudo crear el consejo.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function eliminarConsejoActual(id: number) {
+    if (!window.confirm("¿Eliminar este consejo?")) return;
+    setGuardando(true);
+    setError(null);
+    setMensaje(null);
+    try {
+      await eliminarConsejo(id);
+      setMensaje("Consejo eliminado.");
+      await cargar();
+      router.refresh();
+    } catch (requestError) {
+      mensajeError(requestError, "No se pudo eliminar el consejo.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   async function guardarTemaActual() {
     setGuardando(true);
     setError(null);
@@ -295,7 +391,7 @@ export default function ConfiguracionClient() {
       <div className="mb-6">
         <h1 className="text-2xl font-extrabold text-ink">Configuración</h1>
         <p className="mt-1 text-sm text-muted">
-          Administra parámetros, banners y decoración sin entrar al admin de Django.
+          Administra parámetros, banners, consejos y decoración sin entrar al admin de Django.
         </p>
       </div>
 
@@ -303,6 +399,7 @@ export default function ConfiguracionClient() {
         {[
           { id: "parametros", label: "Parámetros" },
           { id: "banners", label: "Banners" },
+          { id: "consejos", label: "Consejos" },
           { id: "tema", label: "Decoración" },
           { id: "acabados", label: "Acabados" },
           { id: "catalogo", label: "Catálogo" },
@@ -514,6 +611,115 @@ export default function ConfiguracionClient() {
               className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
             >
               <ImageIcon className="h-4 w-4" />Agregar banner
+            </button>
+          </form>
+        </div>
+      ) : null}
+
+      {!cargando && seccion === "consejos" ? (
+        <div className="space-y-5">
+          <section className="rounded-xl border border-line bg-white p-4 shadow-sm md:p-6">
+            <h2 className="mb-1 flex items-center gap-2 text-lg font-bold text-ink"><Lightbulb className="h-5 w-5" />Consejos del catálogo</h2>
+            <p className="mb-4 text-sm text-muted">
+              Se muestran una sola vez por persona en el catálogo. Si cambias el texto de un consejo, volverá a mostrarse una vez a quienes ya vieron el texto anterior.
+            </p>
+            <div className="space-y-3">
+              {consejos.length === 0 ? (
+                <p className="rounded-lg border border-line bg-slate-50 px-4 py-3 text-sm text-muted">Todavía no hay consejos.</p>
+              ) : null}
+              {consejos.map((consejo) => {
+                const borrador = borradoresConsejos[consejo.id] ?? borradorDeConsejo(consejo);
+                return (
+                  <div key={consejo.id} className="grid gap-3 rounded-lg border border-line p-4 sm:grid-cols-[minmax(0,1fr)_90px_auto] sm:items-end">
+                    <label className="text-sm font-semibold text-ink">
+                      Texto (máx. 280 caracteres)
+                      <textarea
+                        className={inputClass}
+                        rows={2}
+                        maxLength={280}
+                        value={borrador.texto}
+                        onChange={(event) => setBorradoresConsejos((prev) => ({ ...prev, [consejo.id]: { ...borrador, texto: event.target.value } }))}
+                      />
+                    </label>
+                    <label className="text-sm font-semibold text-ink">
+                      Orden
+                      <input
+                        className={inputClass}
+                        inputMode="numeric"
+                        value={borrador.orden}
+                        onChange={(event) => setBorradoresConsejos((prev) => ({ ...prev, [consejo.id]: { ...borrador, orden: event.target.value } }))}
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 pb-2 text-sm font-semibold text-ink">
+                      <input
+                        type="checkbox"
+                        checked={borrador.activo}
+                        onChange={(event) => setBorradoresConsejos((prev) => ({ ...prev, [consejo.id]: { ...borrador, activo: event.target.checked } }))}
+                      />
+                      Activo
+                    </label>
+                    <div className="flex flex-wrap gap-2 sm:col-span-3">
+                      <button
+                        type="button"
+                        disabled={guardando}
+                        onClick={() => void guardarConsejoActual(consejo.id)}
+                        className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
+                      >
+                        <Save className="h-4 w-4" />Guardar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={guardando}
+                        onClick={() => void eliminarConsejoActual(consejo.id)}
+                        className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60"
+                      >
+                        <Trash2 className="h-4 w-4" />Eliminar
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <form onSubmit={crearConsejoActual} className="rounded-xl border border-line bg-white p-4 shadow-sm md:p-6">
+            <h2 className="mb-4 text-lg font-bold text-ink">Nuevo consejo</h2>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_90px_auto] sm:items-end">
+              <label className="text-sm font-semibold text-ink">
+                Texto (máx. 280 caracteres)
+                <textarea
+                  className={inputClass}
+                  rows={2}
+                  maxLength={280}
+                  value={nuevoConsejo.texto}
+                  placeholder="Ej: Agrega libros a favoritos para recibir recomendaciones personalizadas"
+                  onChange={(event) => setNuevoConsejo((prev) => ({ ...prev, texto: event.target.value }))}
+                />
+              </label>
+              <label className="text-sm font-semibold text-ink">
+                Orden
+                <input
+                  className={inputClass}
+                  inputMode="numeric"
+                  value={nuevoConsejo.orden}
+                  onChange={(event) => setNuevoConsejo((prev) => ({ ...prev, orden: event.target.value }))}
+                />
+              </label>
+              <label className="flex items-center gap-2 pb-2 text-sm font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  checked={nuevoConsejo.activo}
+                  onChange={(event) => setNuevoConsejo((prev) => ({ ...prev, activo: event.target.checked }))}
+                />
+                Activo
+              </label>
+            </div>
+            <button
+              type="submit"
+              disabled={guardando}
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-dark disabled:opacity-60"
+            >
+              <Lightbulb className="h-4 w-4" />Agregar consejo
             </button>
           </form>
         </div>

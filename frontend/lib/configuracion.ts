@@ -41,6 +41,19 @@ export type CatalogoConfig = {
   mensaje: string;
 };
 
+export type ConsejoAdmin = {
+  id: number;
+  texto: string;
+  activo: boolean;
+  orden: number;
+};
+
+export type ConsejoInput = {
+  texto: string;
+  activo: boolean;
+  orden: string;
+};
+
 export async function fetchParametros(): Promise<ParametroAdmin[]> {
   const data = await apiFetch<{ parametros: ParametroAdmin[] }>("configuracion/parametros/");
   return data.parametros ?? [];
@@ -139,6 +152,33 @@ export async function guardarCatalogoConfig(config: CatalogoConfig): Promise<voi
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(config),
   });
+}
+
+export async function fetchConsejosAdmin(): Promise<ConsejoAdmin[]> {
+  const data = await apiFetch<{ consejos: ConsejoAdmin[] }>("configuracion/consejos/?todos=1");
+  return data.consejos ?? [];
+}
+
+export async function crearConsejo(consejo: ConsejoInput): Promise<ConsejoAdmin> {
+  const data = await apiFetch<{ consejo: ConsejoAdmin }>("configuracion/consejos/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(consejo),
+  });
+  return data.consejo;
+}
+
+export async function guardarConsejo(id: number, consejo: ConsejoInput): Promise<ConsejoAdmin> {
+  const data = await apiFetch<{ consejo: ConsejoAdmin }>(`configuracion/consejos/${id}/`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(consejo),
+  });
+  return data.consejo;
+}
+
+export async function eliminarConsejo(id: number): Promise<void> {
+  await apiFetch(`configuracion/consejos/${id}/`, { method: "DELETE" });
 }
 
 export type DbEditorModelo =

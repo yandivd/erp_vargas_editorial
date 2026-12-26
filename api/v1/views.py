@@ -768,6 +768,81 @@ def catalogo_consejos(request):
     })
 
 
+def _consejo_data(consejo):
+    return {
+        'id': consejo.id,
+        'texto': consejo.texto,
+        'activo': consejo.activo,
+        'orden': consejo.orden,
+    }
+
+
+def _consejo_texto(payload):
+    return str(payload.get('texto', '') or '').strip()[:280]
+
+
+def _consejo_orden(payload, default=0):
+    try:
+        return max(0, int(payload.get('orden', default) or 0))
+    except (ValueError, TypeError):
+        return max(0, int(default or 0))
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([AllowAny])
+def configuracion_consejos(request):
+    from core.models import ConsejoCatalogo
+
+    if request.method == 'POST':
+        if not request.user or not request.user.is_authenticated:
+            return Response({'ok': False, 'error': 'Autenticación requerida.'}, status=status.HTTP_401_UNAUTHORIZED)
+        texto = _consejo_texto(request.data)
+        if not texto:
+            return Response({'ok': False, 'error': 'El texto del consejo es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST)
+        consejo = ConsejoCatalogo.objects.create(
+            texto=texto,
+            activo=_config_bool(request.data.get('activo', True), True),
+            orden=_consejo_orden(request.data),
+        )
+        return Response(
+            {'ok': True, 'data': {'consejo': _consejo_data(consejo)}},
+            status=status.HTTP_201_CREATED,
+        )
+
+    todos = _config_bool(request.query_params.get('todos', False))
+    consejos = ConsejoCatalogo.objects.all() if todos else ConsejoCatalogo.objects.filter(activo=True)
+    return Response({
+        'ok': True,
+        'data': {'consejos': [_consejo_data(consejo) for consejo in consejos.order_by('orden', 'id')]},
+    })
+
+
+@api_view(['PUT', 'PATCH', 'DELETE'])
+@permission_classes([AllowAny])
+def configuracion_consejo_detalle(request, pk):
+    from core.models import ConsejoCatalogo
+
+    if not request.user or not request.user.is_authenticated:
+        return Response({'ok': False, 'error': 'Autenticación requerida.'}, status=status.HTTP_401_UNAUTHORIZED)
+    consejo = get_object_or_404(ConsejoCatalogo, pk=pk)
+
+    if request.method == 'DELETE':
+        consejo.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    if 'texto' in request.data:
+        texto = _consejo_texto(request.data)
+        if not texto:
+            return Response({'ok': False, 'error': 'El texto del consejo es obligatorio.'}, status=status.HTTP_400_BAD_REQUEST)
+        consejo.texto = texto
+    if 'activo' in request.data:
+        consejo.activo = _config_bool(request.data.get('activo'), consejo.activo)
+    if 'orden' in request.data:
+        consejo.orden = _consejo_orden(request.data, consejo.orden)
+    consejo.save()
+    return Response({'ok': True, 'data': {'consejo': _consejo_data(consejo)}})
+
+
 def _catalogo_sesion_hash(request, payload=None):
     # Identificador anónimo estable por cliente para dedupe simple.
     raw = (
