@@ -92,7 +92,12 @@
             }
 
             limpiarFilasVacias($(this));
-            instancias.push($(this).DataTable(opciones || {}));
+            var opcionesTabla = $.extend(true, {}, opciones || {});
+            var orderAttr = $(this).attr('data-order');
+            if (orderAttr && !opcionesTabla.order) {
+                try { opcionesTabla.order = JSON.parse(orderAttr); } catch (e) {}
+            }
+            instancias.push($(this).DataTable(opcionesTabla));
         });
 
         return instancias;

@@ -37,6 +37,20 @@ class Banner(models.Model):
         return self.titulo or f'Banner {self.id}'
 
 
+class ConsejoCatalogo(models.Model):
+    texto = models.CharField(max_length=280, verbose_name='Texto')
+    activo = models.BooleanField(default=True, verbose_name='Activo')
+    orden = models.PositiveIntegerField(default=0, verbose_name='Orden')
+
+    class Meta:
+        verbose_name = 'Consejo del catálogo'
+        verbose_name_plural = 'Consejos del catálogo'
+        ordering = ['orden', 'id']
+
+    def __str__(self):
+        return self.texto[:60]
+
+
 class TarifaMensajeria(models.Model):
     provincia = models.CharField(max_length=100)
     municipio = models.CharField(max_length=100)

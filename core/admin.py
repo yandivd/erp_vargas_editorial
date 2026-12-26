@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Banner, Parametro
+from .models import Banner, ConsejoCatalogo, Parametro
 
 
 @admin.register(Parametro)
@@ -14,3 +14,11 @@ class BannerAdmin(admin.ModelAdmin):
     list_editable = ('activo', 'orden')
     list_filter = ('activo',)
     search_fields = ('titulo',)
+
+
+@admin.register(ConsejoCatalogo)
+class ConsejoCatalogoAdmin(admin.ModelAdmin):
+    list_display = ('texto', 'activo', 'orden')
+    list_editable = ('activo', 'orden')
+    list_filter = ('activo',)
+    search_fields = ('texto',)
