@@ -4223,7 +4223,6 @@ def dashboard_fidelidad(desde=None, hasta=None):
     tarjetas_activas = tarjetas_qs.filter(
         Q(sellos__gt=0) | Q(bono_saldo__gt=0)
     ).count()
-    tarjetas_completas = tarjetas_qs.filter(sellos__gte=meta).count()
     clientes_con_bono = tarjetas_qs.filter(bono_saldo__gt=0).count()
 
     conteo_sellos = {
@@ -4325,6 +4324,7 @@ def dashboard_fidelidad(desde=None, hasta=None):
         .distinct()
         .count()
     )
+    tarjetas_completas = tarjetas_convertidas
     tasa_conversion_bono = (
         (tarjetas_convertidas / tarjetas_total * 100) if tarjetas_total else 0
     )

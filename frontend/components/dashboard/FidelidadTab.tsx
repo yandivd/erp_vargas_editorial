@@ -165,7 +165,7 @@ export default function FidelidadTab({ data }: { data: DashboardFidelidad }) {
           valueClassName="text-emerald-600"
         />
         <KpiCard
-          label="Tarjetas completas"
+          label="Tarjetas que completaron meta"
           value={integer(kpis.tarjetas_completas)}
           sub={`Meta: ${integer(kpis.meta_sellos)} sellos`}
           tone="violet"

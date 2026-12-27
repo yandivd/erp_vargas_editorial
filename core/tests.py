@@ -231,7 +231,7 @@ class EventoFidelidadTests(TestCase):
         ServicioFidelidad.registrar_compra(pedido)
 
         tarjeta = cliente.tarjeta_fidelidad
-        self.assertEqual(tarjeta.sellos, 2)
+        self.assertEqual(tarjeta.sellos, 0)
         self.assertEqual(tarjeta.bono_saldo, Decimal('100'))
         evento = EventoFidelidad.objects.get(
             tipo=EventoFidelidad.Tipo.OTORGAMIENTO,
@@ -239,6 +239,83 @@ class EventoFidelidadTests(TestCase):
         self.assertEqual(evento.tarjeta_id, tarjeta.id)
         self.assertEqual(evento.cantidad, Decimal('100'))
         self.assertEqual(evento.pedido_id, pedido.id)
+
+    def test_bono_se_otorga_y_se_vuelve_a_acumular(self):
+        Parametro.objects.update_or_create(
+            clave='fidelidad_sellos_meta',
+            defaults={'valor': 10, 'descripcion': 'test'},
+        )
+        Parametro.objects.update_or_create(
+            clave='fidelidad_bono_monto',
+            defaults={'valor': 5000, 'descripcion': 'test'},
+        )
+        cliente = Cliente.objects.create(nombre='Cliente fiel')
+        for _ in range(10):
+            ServicioFidelidad.registrar_compra(self._pedido(cliente))
+
+        tarjeta = cliente.tarjeta_fidelidad
+        self.assertEqual(tarjeta.sellos, 0)
+        self.assertEqual(tarjeta.bono_saldo, Decimal('5000'))
+        self.assertEqual(
+            EventoFidelidad.objects.filter(tipo=EventoFidelidad.Tipo.OTORGAMIENTO).count(),
+            1,
+        )
+
+        pedido_11 = self._pedido(cliente)
+        ServicioFidelidad.registrar_compra(pedido_11)
+        tarjeta.refresh_from_db()
+        self.assertEqual(tarjeta.sellos, 1)
+        self.assertEqual(tarjeta.bono_saldo, Decimal('5000'))
+
+        pedido_12 = self._pedido(cliente)
+        pedido_12.bono_fidelidad_aplicado = Decimal('5000')
+        pedido_12.save(update_fields=['bono_fidelidad_aplicado'])
+        ServicioFidelidad.aplicar_bono(cliente, Decimal('5000'), pedido=pedido_12)
+        ServicioFidelidad.registrar_compra(pedido_12)
+        tarjeta.refresh_from_db()
+        self.assertEqual(tarjeta.sellos, 2)
+        self.assertEqual(tarjeta.bono_saldo, Decimal('0'))
+
+    def test_cantidad_que_cruza_meta_otorga_un_bono_por_meta_y_sobrante(self):
+        Parametro.objects.update_or_create(
+            clave='fidelidad_sellos_meta',
+            defaults={'valor': 10, 'descripcion': 'test'},
+        )
+        Parametro.objects.update_or_create(
+            clave='fidelidad_bono_monto',
+            defaults={'valor': 5000, 'descripcion': 'test'},
+        )
+        cliente = Cliente.objects.create(nombre='Cliente multi')
+        TarjetaFidelidad.objects.create(cliente=cliente, sellos=9)
+        pedido = self._pedido(cliente, cantidad=3)
+
+        ServicioFidelidad.registrar_compra(pedido)
+
+        tarjeta = cliente.tarjeta_fidelidad
+        tarjeta.refresh_from_db()
+        self.assertEqual(tarjeta.sellos, 2)
+        self.assertEqual(tarjeta.bono_saldo, Decimal('5000'))
+        eventos = EventoFidelidad.objects.filter(
+            tarjeta=tarjeta,
+            tipo=EventoFidelidad.Tipo.OTORGAMIENTO,
+            pedido=pedido,
+        )
+        self.assertEqual(eventos.count(), 1)
+        self.assertEqual(eventos.first().cantidad, Decimal('5000'))
+
+        pedido_grande = self._pedido(cliente, cantidad=20)
+        ServicioFidelidad.registrar_compra(pedido_grande)
+        tarjeta.refresh_from_db()
+        self.assertEqual(tarjeta.sellos, 2)
+        self.assertEqual(tarjeta.bono_saldo, Decimal('15000'))
+        self.assertEqual(
+            EventoFidelidad.objects.filter(
+                tarjeta=tarjeta,
+                tipo=EventoFidelidad.Tipo.OTORGAMIENTO,
+                pedido=pedido_grande,
+            ).count(),
+            2,
+        )
 
     def test_canje_crea_evento(self):
         cliente = Cliente.objects.create(nombre='Cliente')
