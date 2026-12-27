@@ -132,7 +132,7 @@ class ConfirmarPedidoWebFidelidadTests(TestCase):
         )
 
         tarjeta = TarjetaFidelidad.objects.get(cliente=cliente)
-        self.assertEqual(tarjeta.sellos, 2)
+        self.assertEqual(tarjeta.sellos, 0)
         self.assertEqual(tarjeta.bono_saldo, Decimal('100'))
         self.assertTrue(
             EventoFidelidad.objects.filter(

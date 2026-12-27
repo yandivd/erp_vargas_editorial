@@ -117,8 +117,6 @@ class ServicioFidelidad:
             return None
         if getattr(pedido, 'sellos_fidelidad_otorgados', False):
             return None
-        if getattr(pedido, 'bono_fidelidad_aplicado', 0) > 0:
-            return None
 
         meta = cls._meta()
         bono = cls._bono()
@@ -132,12 +130,11 @@ class ServicioFidelidad:
             cls._expirar_sellos(tarjeta)
 
             tarjeta.fecha_ultima_compra = timezone.now()
-            bono_otorgado = False
-            if tarjeta.sellos < meta:
-                tarjeta.sellos = min(meta, tarjeta.sellos + cantidad)
-                if tarjeta.sellos >= meta:
-                    tarjeta.bono_saldo = tarjeta.bono_saldo + bono
-                    bono_otorgado = True
+            total_sellos = tarjeta.sellos + cantidad
+            bonos_nuevos = total_sellos // meta
+            tarjeta.sellos = total_sellos % meta
+            if bonos_nuevos:
+                tarjeta.bono_saldo = tarjeta.bono_saldo + bono * bonos_nuevos
             tarjeta.save(
                 update_fields=[
                     'sellos',
@@ -147,7 +144,7 @@ class ServicioFidelidad:
                 ],
             )
 
-            if bono_otorgado:
+            for _ in range(bonos_nuevos):
                 EventoFidelidad.objects.create(
                     tarjeta=tarjeta,
                     tipo=EventoFidelidad.Tipo.OTORGAMIENTO,
@@ -183,9 +180,8 @@ class ServicioFidelidad:
                 return Decimal('0')
 
             tarjeta.bono_saldo -= descuento
-            tarjeta.sellos = 0
             tarjeta.save(
-                update_fields=['bono_saldo', 'sellos', 'fecha_actualizacion'],
+                update_fields=['bono_saldo', 'fecha_actualizacion'],
             )
             EventoFidelidad.objects.create(
                 tarjeta=tarjeta,
@@ -206,7 +202,7 @@ class ServicioFidelidad:
             )
 
             if sellos is not None:
-                tarjeta.sellos = max(0, min(meta, int(sellos)))
+                tarjeta.sellos = max(0, min(meta - 1, int(sellos)))
                 tarjeta.fecha_ultima_compra = timezone.now()
             if bono_saldo is not None:
                 tarjeta.bono_saldo = max(Decimal('0'), Decimal(str(bono_saldo)))
