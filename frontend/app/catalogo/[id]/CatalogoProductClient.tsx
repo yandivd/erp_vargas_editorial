@@ -47,6 +47,7 @@ export default function CatalogoProductClient({ libro }: Props) {
 
   const cantosHabilitados = acabadosConfig.cantos_pintados;
   const esquinerosHabilitados = acabadosConfig.esquineros;
+  const esquinerosStockBajo = Boolean(acabadosConfig.esquineros_stock_bajo);
   const cantosPintadosSel = cantosHabilitados && cantosPintados;
   const esquinerosSel = esquinerosHabilitados && esquineros;
   const esquinerosEfectivos = esquinerosSel || (cantosPintadosSel && esquinerosHabilitados);
@@ -174,7 +175,7 @@ export default function CatalogoProductClient({ libro }: Props) {
                 </div>
 
                 <div className="mt-5 space-y-3">
-                  {(cantosHabilitados || esquinerosHabilitados) ? (
+                  {(cantosHabilitados || esquinerosHabilitados || esquinerosStockBajo) ? (
                   <button
                     type="button"
                     onClick={() => setModalAcabados(true)}
@@ -185,38 +186,49 @@ export default function CatalogoProductClient({ libro }: Props) {
                   </button>
                   ) : null}
 
-                  {cantosHabilitados ? (
-                  <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 transition hover:bg-slate-50">
+                  {(cantosHabilitados || esquinerosStockBajo) ? (
+                  <label
+                    className={`flex items-start gap-3 rounded-lg border border-line p-3 transition ${
+                      cantosHabilitados ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed opacity-60"
+                    }`}
+                  >
                     <input
                       type="checkbox"
                       checked={cantosPintadosSel}
+                      disabled={!cantosHabilitados}
                       onChange={(event) => setCantosPintados(event.target.checked)}
                       className="mt-1 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
                     />
                     <span>
                       <span className="block text-sm font-semibold text-ink">Cantos pintados</span>
-                      <span className="text-xs text-muted">{esquinerosHabilitados ? "Incluye esquineros · " : ""}+{money(incrementoCantos, "CUP")}</span>
+                      <span className="text-xs text-muted">
+                        {esquinerosStockBajo
+                          ? "No disponible por stock bajo de esquineros"
+                          : `${esquinerosHabilitados ? "Incluye esquineros · " : ""}+${money(incrementoCantos, "CUP")}`}
+                      </span>
                     </span>
                   </label>
                   ) : null}
 
-                  {esquinerosHabilitados ? (
+                  {(esquinerosHabilitados || esquinerosStockBajo) ? (
                   <label
                     className={`flex items-start gap-3 rounded-lg border border-line p-3 transition ${
-                      cantosPintadosSel ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-slate-50"
+                      esquinerosHabilitados && !cantosPintadosSel ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed opacity-60"
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={esquinerosEfectivos}
-                      disabled={cantosPintadosSel}
+                      disabled={!esquinerosHabilitados || cantosPintadosSel}
                       onChange={(event) => setEsquineros(event.target.checked)}
                       className="mt-1 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
                     />
                     <span>
                       <span className="block text-sm font-semibold text-ink">Esquineros</span>
                       <span className="text-xs text-muted">
-                        {cantosPintadosSel ? "Incluidos con cantos pintados" : `+${money(incrementoEsquineros, "CUP")}`}
+                        {esquinerosStockBajo
+                          ? "No disponible: stock de esquineros por debajo del mínimo"
+                          : cantosPintadosSel ? "Incluidos con cantos pintados" : `+${money(incrementoEsquineros, "CUP")}`}
                       </span>
                     </span>
                   </label>

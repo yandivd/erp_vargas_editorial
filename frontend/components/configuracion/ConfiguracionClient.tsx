@@ -137,7 +137,13 @@ export default function ConfiguracionClient() {
     imagen_url: "",
   });
   const [tema, setTema] = useState<TemaCatalogo>("navidad");
-  const [acabados, setAcabados] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
+  const [acabados, setAcabados] = useState<AcabadosConfig>({
+    esquineros: true,
+    cantos_pintados: true,
+    esquineros_configurado: true,
+    cantos_pintados_configurado: true,
+    esquineros_stock_bajo: false,
+  });
   const [catalogo, setCatalogo] = useState<CatalogoConfig>({ habilitado: true, mensaje: "Hoy estamos cerrados. Pero pronto volveremos. Gracias." });
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -361,7 +367,8 @@ export default function ConfiguracionClient() {
     setError(null);
     setMensaje(null);
     try {
-      await guardarAcabadosConfig(acabados);
+      const actual = await guardarAcabadosConfig(acabados);
+      setAcabados(actual);
       setMensaje("Opciones de acabados actualizadas.");
       router.refresh();
     } catch (requestError) {
@@ -755,12 +762,17 @@ export default function ConfiguracionClient() {
         <section className="max-w-xl rounded-xl border border-line bg-white p-4 shadow-sm md:p-6">
           <h2 className="mb-2 text-lg font-bold text-ink">Acabados del catálogo</h2>
           <p className="mb-4 text-sm text-muted">Si deshabilitas una opción, el cliente no podrá seleccionarla en la cesta.</p>
+          {acabados.esquineros_stock_bajo ? (
+            <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Stock de esquineros por debajo del mínimo: esquineros y cantos pintados están deshabilitados automáticamente en el catálogo hasta reponer existencias.
+            </div>
+          ) : null}
           <div className="space-y-3">
             <label className="flex items-center gap-3 rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink">
               <input
                 type="checkbox"
-                checked={acabados.esquineros}
-                onChange={(e) => setAcabados((p) => ({ ...p, esquineros: e.target.checked }))}
+                checked={acabados.esquineros_configurado ?? acabados.esquineros}
+                onChange={(e) => setAcabados((p) => ({ ...p, esquineros: e.target.checked, esquineros_configurado: e.target.checked }))}
                 className="h-4 w-4 accent-brand"
               />
               Habilitar esquineros
@@ -768,8 +780,8 @@ export default function ConfiguracionClient() {
             <label className="flex items-center gap-3 rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink">
               <input
                 type="checkbox"
-                checked={acabados.cantos_pintados}
-                onChange={(e) => setAcabados((p) => ({ ...p, cantos_pintados: e.target.checked }))}
+                checked={acabados.cantos_pintados_configurado ?? acabados.cantos_pintados}
+                onChange={(e) => setAcabados((p) => ({ ...p, cantos_pintados: e.target.checked, cantos_pintados_configurado: e.target.checked }))}
                 className="h-4 w-4 accent-brand"
               />
               Habilitar cantos pintados

@@ -34,6 +34,9 @@ export type TemaCatalogo = "navidad" | "halloween" | "ninguno";
 export type AcabadosConfig = {
   esquineros: boolean;
   cantos_pintados: boolean;
+  esquineros_configurado?: boolean;
+  cantos_pintados_configurado?: boolean;
+  esquineros_stock_bajo?: boolean;
 };
 
 export type CatalogoConfig = {
@@ -115,26 +118,37 @@ export async function fetchAcabadosConfig(): Promise<AcabadosConfig> {
   return {
     esquineros: data?.esquineros !== false,
     cantos_pintados: data?.cantos_pintados !== false,
+    esquineros_configurado: data?.esquineros_configurado !== false,
+    cantos_pintados_configurado: data?.cantos_pintados_configurado !== false,
+    esquineros_stock_bajo: Boolean(data?.esquineros_stock_bajo),
   };
 }
 
-export async function guardarAcabadosConfig(config: AcabadosConfig): Promise<void> {
+export async function guardarAcabadosConfig(config: AcabadosConfig): Promise<AcabadosConfig> {
   await apiFetch("configuracion/acabados/", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(config),
+    body: JSON.stringify({
+      esquineros: config.esquineros,
+      cantos_pintados: config.cantos_pintados,
+    }),
   });
+  return fetchAcabadosConfig();
 }
 
 export async function fetchAcabadosConfigPublic(signal?: AbortSignal): Promise<AcabadosConfig> {
   try {
     const res = await fetch("/api/catalogo/acabados", { signal, cache: "no-store", headers: { Accept: "application/json" } });
     const payload = await res.json().catch(() => null);
-    if (!res.ok || !payload?.ok) return { esquineros: true, cantos_pintados: true };
+    if (!res.ok || !payload?.ok) return { esquineros: true, cantos_pintados: true, esquineros_stock_bajo: false };
     const d = payload.data || {};
-    return { esquineros: d.esquineros !== false, cantos_pintados: d.cantos_pintados !== false };
+    return {
+      esquineros: d.esquineros !== false,
+      cantos_pintados: d.cantos_pintados !== false,
+      esquineros_stock_bajo: Boolean(d.esquineros_stock_bajo),
+    };
   } catch {
-    return { esquineros: true, cantos_pintados: true };
+    return { esquineros: true, cantos_pintados: true, esquineros_stock_bajo: false };
   }
 }
 

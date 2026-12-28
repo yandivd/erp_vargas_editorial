@@ -860,8 +860,10 @@ class ServicioPedido:
                     raise ValueError('Uno de los libros del carrito no está disponible.')
 
                 from core.models import Parametro
-                cantos_hab = str(Parametro.get('acabado_cantos_pintados_habilitado', 1)) != '0'
-                esquineros_hab = str(Parametro.get('acabado_esquineros_habilitado', 1)) != '0'
+                from inventario.services import ServicioInventario
+                stock_ok = not ServicioInventario.esquineros_stock_bajo()
+                cantos_hab = stock_ok and str(Parametro.get('acabado_cantos_pintados_habilitado', 1)) != '0'
+                esquineros_hab = stock_ok and str(Parametro.get('acabado_esquineros_habilitado', 1)) != '0'
                 lleva_cantos_tintados = bool(item.get('cantos_pintados')) and cantos_hab
                 lleva_esquineros = bool(item.get('esquineros')) and esquineros_hab
                 if lleva_cantos_tintados and esquineros_hab:
