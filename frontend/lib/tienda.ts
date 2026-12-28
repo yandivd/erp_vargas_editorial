@@ -15,6 +15,7 @@ export type CarritoItem = {
 export type AcabadosConfig = {
   esquineros: boolean;
   cantos_pintados: boolean;
+  esquineros_stock_bajo?: boolean;
 };
 
 export function sanitizarItemPorConfig(item: CarritoItem, cfg: AcabadosConfig): CarritoItem {

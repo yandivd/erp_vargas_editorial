@@ -1945,3 +1945,73 @@ class OficinaBriefingTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['data'], salida)
+
+
+class AcabadosStockBajoTests(TestCase):
+    def setUp(self):
+        self.material = Material.objects.create(
+            nombre='Esquineros',
+            unidad_medida='unidad',
+            stock_actual=Decimal('10'),
+            stock_minimo=Decimal('4'),
+            activo=True,
+        )
+        for clave in ('acabado_esquineros_habilitado', 'acabado_cantos_pintados_habilitado'):
+            Parametro.objects.update_or_create(clave=clave, defaults={'valor': Decimal('1')})
+        Parametro.objects.update_or_create(clave='esquineros_por_libro', defaults={'valor': Decimal('4')})
+        self.libro = Book.objects.create(
+            titulo='Libro acabados',
+            paginas=100,
+            precio_usd=Decimal('5'),
+        )
+
+    def test_config_deshabilita_ambos_cuando_stock_igual_minimo(self):
+        from api.v1.views import _acabados_config
+
+        self.material.stock_actual = Decimal('4')
+        self.material.save(update_fields=['stock_actual'])
+
+        cfg = _acabados_config()
+
+        self.assertTrue(cfg['esquineros_stock_bajo'])
+        self.assertFalse(cfg['esquineros'])
+        self.assertFalse(cfg['cantos_pintados'])
+        self.assertTrue(cfg['esquineros_configurado'])
+        self.assertTrue(cfg['cantos_pintados_configurado'])
+
+    def test_config_restaura_segun_parametro_cuando_stock_supera_minimo(self):
+        from api.v1.views import _acabados_config
+
+        cfg = _acabados_config()
+
+        self.assertFalse(cfg['esquineros_stock_bajo'])
+        self.assertTrue(cfg['esquineros'])
+        self.assertTrue(cfg['cantos_pintados'])
+
+    def test_endpoint_y_creacion_publica_ignoran_acabados_con_stock_bajo(self):
+        from pedidos.services import ServicioPedido
+
+        self.material.stock_actual = Decimal('4')
+        self.material.save(update_fields=['stock_actual'])
+
+        response = APIClient().get('/api/v1/configuracion/acabados/')
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data['data']['esquineros'])
+        self.assertFalse(response.data['data']['cantos_pintados'])
+        self.assertTrue(response.data['data']['esquineros_stock_bajo'])
+
+        resultado = ServicioPedido.crear_pedido_por_confirmar(
+            cliente_nombre='Cliente Acabados',
+            telefono='55555555',
+            tipo_entrega='LOCAL',
+            items=[{
+                'libro_id': self.libro.pk,
+                'cantidad': 1,
+                'cantos_pintados': True,
+                'esquineros': True,
+            }],
+        )
+
+        self.assertEqual(len(resultado['pedidos']), 1)
+        self.assertFalse(resultado['pedidos'][0].lleva_cantos_tintados)
+        self.assertFalse(resultado['pedidos'][0].lleva_esquineros)

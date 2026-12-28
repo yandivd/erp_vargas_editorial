@@ -984,17 +984,24 @@ TEMA_DECORACION_REVERSE = {v: k for k, v in TEMA_DECORACION_MAP.items()}
 
 
 def _acabados_config():
+    from inventario.services import ServicioInventario
+
     def _on(clave, default=True):
         val = Parametro.get(clave, Decimal('1') if default else Decimal('0'))
         try:
             return Decimal(str(val)) != Decimal('0')
         except Exception:
             return default
-    esquineros = _on('acabado_esquineros_habilitado', True)
-    cantos = _on('acabado_cantos_pintados_habilitado', True)
-    # si cantos está habilitado pero esquineros no, los cantos igual implican esquineros;
-    # la disponibilidad de la opción se controla por separado.
-    return {'esquineros': esquineros, 'cantos_pintados': cantos}
+    stock_bajo = ServicioInventario.esquineros_stock_bajo()
+    esquineros_config = _on('acabado_esquineros_habilitado', True)
+    cantos_config = _on('acabado_cantos_pintados_habilitado', True)
+    return {
+        'esquineros': esquineros_config and not stock_bajo,
+        'cantos_pintados': cantos_config and not stock_bajo,
+        'esquineros_configurado': esquineros_config,
+        'cantos_pintados_configurado': cantos_config,
+        'esquineros_stock_bajo': stock_bajo,
+    }
 
 
 CATALOGO_MENSAJE_DEFAULT = "Hoy estamos cerrados. Pero pronto volveremos. Gracias."
@@ -1087,7 +1094,7 @@ def configuracion_acabados(request):
             clave='acabado_cantos_pintados_habilitado',
             defaults={'valor': Decimal('1') if cantos else Decimal('0'), 'descripcion': 'Habilitar opción de cantos pintados en catálogo'},
         )
-        return Response({'ok': True, 'data': {'esquineros': esquineros, 'cantos_pintados': cantos}})
+        return Response({'ok': True, 'data': _acabados_config()})
 
     return Response({'ok': True, 'data': _acabados_config()})
 

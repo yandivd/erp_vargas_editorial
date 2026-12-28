@@ -8,6 +8,11 @@ class ServicioInventario:
     Maneja los movimientos de entrada y salida de inventario.
     """
     @staticmethod
+    def esquineros_stock_bajo():
+        material = Material.objects.filter(nombre__iexact='esquineros', activo=True).first()
+        return material is None or material.stock_bajo
+
+    @staticmethod
     def registrar_compra(material, cantidad, costo_unitario, proveedor=None, motivo='', usuario=None):
         mov = MovimientoInventario.objects.create(
             material=material,
