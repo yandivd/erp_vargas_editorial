@@ -19,9 +19,8 @@ export type AcabadosConfig = {
 };
 
 export function sanitizarItemPorConfig(item: CarritoItem, cfg: AcabadosConfig): CarritoItem {
-  const cantosPintados = cfg.cantos_pintados && item.cantosPintados;
-  const esquineros = cfg.esquineros && (item.esquineros || cantosPintados);
-  return { ...item, cantosPintados, esquineros };
+  const esquineros = cfg.esquineros && item.esquineros;
+  return { ...item, cantosPintados: false, esquineros };
 }
 
 export function sanitizarCarritoPorConfig(carrito: CarritoItem[], cfg: AcabadosConfig): CarritoItem[] {

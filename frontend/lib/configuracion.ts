@@ -140,7 +140,7 @@ export async function fetchAcabadosConfigPublic(signal?: AbortSignal): Promise<A
   try {
     const res = await fetch("/api/catalogo/acabados", { signal, cache: "no-store", headers: { Accept: "application/json" } });
     const payload = await res.json().catch(() => null);
-    if (!res.ok || !payload?.ok) return { esquineros: true, cantos_pintados: true, esquineros_stock_bajo: false };
+    if (!res.ok || !payload?.ok) return { esquineros: true, cantos_pintados: false, esquineros_stock_bajo: false };
     const d = payload.data || {};
     return {
       esquineros: d.esquineros !== false,
@@ -148,7 +148,7 @@ export async function fetchAcabadosConfigPublic(signal?: AbortSignal): Promise<A
       esquineros_stock_bajo: Boolean(d.esquineros_stock_bajo),
     };
   } catch {
-    return { esquineros: true, cantos_pintados: true, esquineros_stock_bajo: false };
+    return { esquineros: true, cantos_pintados: false, esquineros_stock_bajo: false };
   }
 }
 

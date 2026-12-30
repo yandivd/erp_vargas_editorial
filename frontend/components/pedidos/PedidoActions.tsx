@@ -30,8 +30,6 @@ type PedidoActionsProps = {
   saldoPendiente: number;
 };
 
-type PagoModo = "PAGO" | "ENTREGA";
-
 type TasaCambioResponse = {
   tasa_cambio: number;
 };
@@ -63,7 +61,6 @@ export default function PedidoActions({
   const [proveedorError, setProveedorError] = useState<string | null>(null);
 
   const [pagoModalOpen, setPagoModalOpen] = useState(false);
-  const [pagoModo, setPagoModo] = useState<PagoModo>("PAGO");
   const [montoCup, setMontoCup] = useState("");
   const [montoUsd, setMontoUsd] = useState("");
   const [metodoPago, setMetodoPago] = useState("EFECTIVO");
@@ -74,7 +71,7 @@ export default function PedidoActions({
   const [pagoError, setPagoError] = useState<string | null>(null);
 
   const estadosDisponibles = estados.filter(
-    (item) => item.activo || item.id === estadoActual,
+    (item) => (item.activo || item.id === estadoActual) && item.nombre !== "Entregado",
   );
 
   const montoCupNumero = Number(montoCup || 0);
@@ -100,10 +97,6 @@ export default function PedidoActions({
       ? redondear2(totalPagadoCup - saldoPendiente)
       : 0;
   const restante = Math.max(0, redondear2(saldoPendiente - totalPagadoCup));
-  const faltaParaEntrega =
-    pagoModo === "ENTREGA" &&
-    totalPagadoCup > 0 &&
-    totalPagadoCup + 0.005 < saldoPendiente;
 
   useEffect(() => {
     if (!modalOpen) {
@@ -185,8 +178,7 @@ export default function PedidoActions({
     }
   }
 
-  function openPagoModal(modo: PagoModo = "PAGO") {
-    setPagoModo(modo);
+  function openPagoModal() {
     setPagoModalOpen(true);
     setMontoCup("");
     setMontoUsd("");
@@ -236,10 +228,8 @@ export default function PedidoActions({
       return;
     }
 
-    if (seleccionado.nombre === "Entregado" && saldoPendiente > 0.005) {
-      setModalOpen(false);
-      setError(null);
-      openPagoModal("ENTREGA");
+    if (seleccionado.nombre === "Entregado") {
+      setError("El estado Entregado solo se aplica desde Confirmar entrega.");
       return;
     }
 
@@ -351,45 +341,21 @@ export default function PedidoActions({
       setPagoError("No hay una tasa de cambio válida para el pago en USD.");
       return;
     }
-    if (pagoModo === "ENTREGA" && faltaParaEntrega) {
-      setPagoError(
-        `Faltan ${money(saldoPendiente - totalPagadoCup)} CUP para saldar el pedido.`,
-      );
-      return;
-    }
-
     setPagoLoading(true);
 
     try {
-      if (pagoModo === "ENTREGA") {
-        await apiFetch<PedidoDetail>(
-          `pedidos/${pedidoId}/cambiar-estado`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              estado: "Entregado",
-              notas: notas.trim(),
-              monto_cup: montoCupNumero,
-              monto_usd: montoUsdNumero,
-              tasa_aplicada: usaUsd ? tasaCambio : null,
-              metodo: metodoPago,
-            }),
-          },
-        );
-      } else {
-        await apiFetch<PedidoDetail>(
-          `pedidos/${pedidoId}/registrar-anticipo`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              monto_cup: montoCupNumero,
-              monto_usd: montoUsdNumero,
-              tasa_aplicada: usaUsd ? tasaCambio : null,
-              metodo: metodoPago,
-            }),
-          },
-        );
-      }
+      await apiFetch<PedidoDetail>(
+        `pedidos/${pedidoId}/registrar-anticipo`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            monto_cup: montoCupNumero,
+            monto_usd: montoUsdNumero,
+            tasa_aplicada: usaUsd ? tasaCambio : null,
+            metodo: metodoPago,
+          }),
+        },
+      );
 
       setPagoModalOpen(false);
       setMontoCup("");
@@ -400,9 +366,7 @@ export default function PedidoActions({
       setPagoError(
         requestError instanceof Error
           ? requestError.message
-          : pagoModo === "ENTREGA"
-            ? "No se pudo cobrar y entregar el pedido."
-            : "No se pudo registrar el pago.",
+          : "No se pudo registrar el pago.",
       );
     } finally {
       setPagoLoading(false);
@@ -458,18 +422,11 @@ export default function PedidoActions({
                   id="pago-modal-title"
                   className="text-lg font-extrabold text-ink"
                 >
-                  {pagoModo === "ENTREGA"
-                    ? "Cobrar y entregar"
-                    : "Registrar pago"}
+                  Registrar pago
                 </h2>
                 <p className="mt-1 text-sm text-muted">
                   Pedido #{pedidoId} · Saldo pendiente: {money(saldoPendiente)}
                 </p>
-                {pagoModo === "ENTREGA" ? (
-                  <p className="mt-1 text-sm text-muted">
-                    Registra lo cobrado para marcar el pedido como Entregado.
-                  </p>
-                ) : null}
               </div>
               <button
                 type="button"
@@ -628,22 +585,6 @@ export default function PedidoActions({
                 </div>
               ) : null}
 
-              {faltaParaEntrega ? (
-                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-800">
-                  <AlertCircle
-                    className="mt-0.5 h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    Faltan{" "}
-                    <strong>
-                      {money(saldoPendiente - totalPagadoCup)} CUP
-                    </strong>{" "}
-                    para poder entregar el pedido.
-                  </span>
-                </div>
-              ) : null}
-
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
@@ -664,11 +605,7 @@ export default function PedidoActions({
                       aria-hidden="true"
                     />
                   ) : null}
-                  {pagoLoading
-                    ? "Procesando..."
-                    : pagoModo === "ENTREGA"
-                      ? "Cobrar y entregar"
-                      : "Registrar pago"}
+                  {pagoLoading ? "Procesando..." : "Registrar pago"}
                 </button>
               </div>
             </form>

@@ -330,6 +330,9 @@ def cambiar_estado(request, pk):
         nuevo_estado = request.POST.get('estado')
         notas = request.POST.get('notas', '')
         proveedor_id = request.POST.get('proveedor_id') or None
+        if nuevo_estado == 'Entregado':
+            messages.error(request, 'El estado Entregado solo se aplica desde Confirmar entrega.')
+            return redirect('pedidos:detalle', pk=pk)
         if nuevo_estado:
             try:
                 ServicioPedido.cambiar_estado(
@@ -406,6 +409,12 @@ def cambiar_estado_masivo(request):
             nuevo_estado = Estado.objects.get(id=estado_id)
         except Estado.DoesNotExist:
             return JsonResponse({'ok': False, 'error': 'El estado no existe'}, status=404)
+
+        if nuevo_estado.nombre == 'Entregado':
+            return JsonResponse(
+                {'ok': False, 'error': 'El estado Entregado solo se aplica desde Confirmar entrega.'},
+                status=400,
+            )
 
         actualizados = 0
         errores = []

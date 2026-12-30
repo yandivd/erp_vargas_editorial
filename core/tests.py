@@ -1981,12 +1981,28 @@ class AcabadosStockBajoTests(TestCase):
 
     def test_config_restaura_segun_parametro_cuando_stock_supera_minimo(self):
         from api.v1.views import _acabados_config
+        from pedidos.services import ServicioPedido
 
         cfg = _acabados_config()
 
         self.assertFalse(cfg['esquineros_stock_bajo'])
         self.assertTrue(cfg['esquineros'])
-        self.assertTrue(cfg['cantos_pintados'])
+        self.assertFalse(cfg['cantos_pintados'])
+        self.assertTrue(cfg['cantos_pintados_configurado'])
+
+        resultado = ServicioPedido.crear_pedido_por_confirmar(
+            cliente_nombre='Cliente Sin Cantos',
+            telefono='55555556',
+            tipo_entrega='LOCAL',
+            items=[{
+                'libro_id': self.libro.pk,
+                'cantidad': 1,
+                'cantos_pintados': True,
+                'esquineros': True,
+            }],
+        )
+        self.assertFalse(resultado['pedidos'][0].lleva_cantos_tintados)
+        self.assertTrue(resultado['pedidos'][0].lleva_esquineros)
 
     def test_endpoint_y_creacion_publica_ignoran_acabados_con_stock_bajo(self):
         from pedidos.services import ServicioPedido
@@ -2015,3 +2031,59 @@ class AcabadosStockBajoTests(TestCase):
         self.assertEqual(len(resultado['pedidos']), 1)
         self.assertFalse(resultado['pedidos'][0].lleva_cantos_tintados)
         self.assertFalse(resultado['pedidos'][0].lleva_esquineros)
+
+
+class EntregadoSoloPorConfirmarEntregaTests(TestCase):
+    def setUp(self):
+        self.usuario = get_user_model().objects.create_superuser(
+            username='admin_entrega', password='clave', email='admin@test.com'
+        )
+        self.cliente = Cliente.objects.create(nombre='Cliente entrega')
+        self.libro = Book.objects.create(
+            titulo='Libro entrega', paginas=100, precio=Decimal('1000')
+        )
+        self.estado_inicial = Estado.objects.create(nombre='Pendiente a impresión')
+        self.estado_entregado = Estado.objects.create(nombre='Entregado', es_final=True)
+        self.pedido = Pedido.objects.create(
+            cliente=self.cliente,
+            libro=self.libro,
+            estado=self.estado_inicial,
+            cantidad=1,
+            precio_venta=Decimal('1000'),
+        )
+
+    def test_api_rechaza_cambio_individual_y_masivo_a_entregado(self):
+        from api.v1.views import PedidoViewSetV1
+        from rest_framework.test import APIRequestFactory, force_authenticate
+
+        factory = APIRequestFactory()
+
+        individual_request = factory.post(
+            f'/api/v1/pedidos/{self.pedido.pk}/cambiar-estado/',
+            {'estado': 'Entregado'},
+            format='json',
+        )
+        force_authenticate(individual_request, user=self.usuario)
+        individual = PedidoViewSetV1.as_view({'post': 'cambiar_estado'})(
+            individual_request, pk=self.pedido.pk
+        )
+        self.assertEqual(individual.status_code, 400)
+        self.assertIn('Confirmar entrega', individual.data['error'])
+
+        masivo_request = factory.post(
+            '/api/v1/pedidos/cambiar-estado-masivo/',
+            {
+                'pedido_ids': [self.pedido.pk],
+                'estado_id': self.estado_entregado.pk,
+            },
+            format='json',
+        )
+        force_authenticate(masivo_request, user=self.usuario)
+        masivo = PedidoViewSetV1.as_view({'post': 'cambiar_estado_masivo'})(
+            masivo_request
+        )
+        self.assertEqual(masivo.status_code, 400)
+        self.assertIn('Confirmar entrega', masivo.data['error'])
+
+        self.pedido.refresh_from_db()
+        self.assertEqual(self.pedido.estado_id, self.estado_inicial.pk)

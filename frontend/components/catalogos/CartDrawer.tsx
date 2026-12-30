@@ -35,7 +35,7 @@ export default function CartDrawer({
   onCantidad,
   onQuitar,
   onVaciar,
-  acabadosConfig = { esquineros: true, cantos_pintados: true },
+  acabadosConfig = { esquineros: true, cantos_pintados: false },
 }: CartDrawerProps) {
   if (!abierto) {
     return null;
@@ -87,8 +87,7 @@ export default function CartDrawer({
                     </div>
                     <p className="truncate text-sm text-slate-400">{libro ? libro.autor || "Autor desconocido" : "No disponible"}</p>
                     <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                      {acabadosConfig.esquineros && (item.esquineros || item.cantosPintados) ? <span className="rounded-full bg-white/10 px-2 py-1 font-semibold text-slate-300">Esquineros</span> : null}
-                      {acabadosConfig.cantos_pintados && item.cantosPintados ? <span className="rounded-full bg-white/10 px-2 py-1 font-semibold text-slate-300">Cantos pintados</span> : null}
+                      {acabadosConfig.esquineros && item.esquineros ? <span className="rounded-full bg-white/10 px-2 py-1 font-semibold text-slate-300">Esquineros</span> : null}
                     </div>
                     <p className="mt-2 text-sm text-slate-400">{money(precioUnitario, "CUP")} por unidad</p>
                   </div>

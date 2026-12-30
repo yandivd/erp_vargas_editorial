@@ -8,6 +8,6 @@ export async function GET() {
     const data = await res.json().catch(() => null);
     return NextResponse.json(data ?? { ok: false, error: "Respuesta inválida" }, { status: res.status });
   } catch {
-    return NextResponse.json({ ok: true, data: { esquineros: true, cantos_pintados: true, esquineros_stock_bajo: false } });
+    return NextResponse.json({ ok: true, data: { esquineros: true, cantos_pintados: false, esquineros_stock_bajo: false } });
   }
 }
