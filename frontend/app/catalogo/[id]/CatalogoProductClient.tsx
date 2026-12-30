@@ -24,7 +24,6 @@ export default function CatalogoProductClient({ libro }: Props) {
   const favoritos = useFavoritos();
   const carrito = useCarrito();
   const [esquineros, setEsquineros] = useState(false);
-  const [cantosPintados, setCantosPintados] = useState(false);
   const [cantidad, setCantidad] = useState(1);
   const [recomendaciones, setRecomendaciones] = useState<LibroPublico[]>([]);
   const [cargandoRecomendaciones, setCargandoRecomendaciones] = useState(true);
@@ -32,7 +31,7 @@ export default function CatalogoProductClient({ libro }: Props) {
   const [agregado, setAgregado] = useState(false);
   const [modalAcabados, setModalAcabados] = useState(false);
   const [tema, setTema] = useState<TemaDecoracion>("navidad");
-  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
+  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: false });
 
   useEffect(() => {
     const c = new AbortController();
@@ -45,12 +44,11 @@ export default function CatalogoProductClient({ libro }: Props) {
     trackCatalogoEvento("view_libro", libro.id);
   }, [libro.id]);
 
-  const cantosHabilitados = acabadosConfig.cantos_pintados;
   const esquinerosHabilitados = acabadosConfig.esquineros;
   const esquinerosStockBajo = Boolean(acabadosConfig.esquineros_stock_bajo);
-  const cantosPintadosSel = cantosHabilitados && cantosPintados;
+  const cantosPintadosSel = false;
   const esquinerosSel = esquinerosHabilitados && esquineros;
-  const esquinerosEfectivos = esquinerosSel || (cantosPintadosSel && esquinerosHabilitados);
+  const esquinerosEfectivos = esquinerosSel;
   const favorito = favoritos.includes(libro.id);
 
   useEffect(() => {
@@ -77,10 +75,9 @@ export default function CatalogoProductClient({ libro }: Props) {
   }, [libro.id, favoritos]);
 
   const precioBase = Number(libro.precio_cup_referencia ?? libro.precio_cup ?? libro.precio);
-  const precioUnitario = calcularPrecioConAcabados(precioBase, cantosPintadosSel, esquinerosEfectivos);
+  const precioUnitario = calcularPrecioConAcabados(precioBase, false, esquinerosEfectivos);
   const total = precioUnitario * cantidad;
   const incrementoEsquineros = calcularPrecioConAcabados(precioBase, false, true) - precioBase;
-  const incrementoCantos = calcularPrecioConAcabados(precioBase, true, false) - precioBase;
 
   const carritoCount = useMemo(() => carrito.reduce((t, i) => t + i.cantidad, 0), [carrito]);
 
@@ -150,7 +147,7 @@ export default function CatalogoProductClient({ libro }: Props) {
                 <BookImage
                   libro={libro}
                   llevaEsquineros={esquinerosEfectivos}
-                  llevaCantosTintados={cantosPintados}
+                  llevaCantosTintados={false}
                   className="aspect-[3/4] w-full max-w-md rounded-xl"
                 />
                 <p className="mt-3 max-w-md text-xs text-muted">
@@ -175,51 +172,27 @@ export default function CatalogoProductClient({ libro }: Props) {
                 </div>
 
                 <div className="mt-5 space-y-3">
-                  {(cantosHabilitados || esquinerosHabilitados || esquinerosStockBajo) ? (
+                  {(esquinerosHabilitados || esquinerosStockBajo) ? (
                   <button
                     type="button"
                     onClick={() => setModalAcabados(true)}
                     className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand underline decoration-brand/30 underline-offset-2 transition hover:text-brand-dark"
                   >
                     <Info className="h-4 w-4" aria-hidden="true" />
-                    ¿Qué son los cantos tintados y los esquineros?
+                    ¿Qué son los esquineros?
                   </button>
-                  ) : null}
-
-                  {(cantosHabilitados || esquinerosStockBajo) ? (
-                  <label
-                    className={`flex items-start gap-3 rounded-lg border border-line p-3 transition ${
-                      cantosHabilitados ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed opacity-60"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={cantosPintadosSel}
-                      disabled={!cantosHabilitados}
-                      onChange={(event) => setCantosPintados(event.target.checked)}
-                      className="mt-1 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
-                    />
-                    <span>
-                      <span className="block text-sm font-semibold text-ink">Cantos pintados</span>
-                      <span className="text-xs text-muted">
-                        {esquinerosStockBajo
-                          ? "No disponible por stock bajo de esquineros"
-                          : `${esquinerosHabilitados ? "Incluye esquineros · " : ""}+${money(incrementoCantos, "CUP")}`}
-                      </span>
-                    </span>
-                  </label>
                   ) : null}
 
                   {(esquinerosHabilitados || esquinerosStockBajo) ? (
                   <label
                     className={`flex items-start gap-3 rounded-lg border border-line p-3 transition ${
-                      esquinerosHabilitados && !cantosPintadosSel ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed opacity-60"
+                      esquinerosHabilitados ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed opacity-60"
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={esquinerosEfectivos}
-                      disabled={!esquinerosHabilitados || cantosPintadosSel}
+                      disabled={!esquinerosHabilitados}
                       onChange={(event) => setEsquineros(event.target.checked)}
                       className="mt-1 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
                     />
@@ -228,7 +201,7 @@ export default function CatalogoProductClient({ libro }: Props) {
                       <span className="text-xs text-muted">
                         {esquinerosStockBajo
                           ? "No disponible: stock de esquineros por debajo del mínimo"
-                          : cantosPintadosSel ? "Incluidos con cantos pintados" : `+${money(incrementoEsquineros, "CUP")}`}
+                          : `+${money(incrementoEsquineros, "CUP")}`}
                       </span>
                     </span>
                   </label>
@@ -383,7 +356,7 @@ export default function CatalogoProductClient({ libro }: Props) {
           >
             <div className="flex items-start justify-between gap-3">
               <h2 id="modal-acabados-title" className="text-lg font-extrabold text-ink">
-                Cantos tintados y esquineros
+                Esquineros
               </h2>
               <button
                 type="button"
@@ -398,7 +371,7 @@ export default function CatalogoProductClient({ libro }: Props) {
             <div className="mt-4 overflow-hidden rounded-xl border border-line bg-slate-50">
               <img
                 src="/img/catalogo/cantos-esquineros.jpg"
-                alt="Ejemplo de cantos tintados y esquineros en un libro"
+                alt="Ejemplo de esquineros en un libro"
                 className="mx-auto h-auto w-full max-w-[90px] object-cover sm:max-w-[120px]"
                 loading="lazy"
               />
@@ -409,12 +382,6 @@ export default function CatalogoProductClient({ libro }: Props) {
                 <h3 className="font-bold text-ink">Esquineros</h3>
                 <p className="mt-1">
                   Los esquineros son protectores metálicos que van instalados en las esquinas del libro y sirven para proteger las portadas del desgaste y los golpes y para darle un acabado más elegante y duradero.
-                </p>
-              </div>
-              <div>
-                <h3 className="font-bold text-ink">Cantos tintados</h3>
-                <p className="mt-1">
-                  Los cantos tintados son el borde de las hojas pintados, lo que evita que el papel se ensucie y le da un aspecto de lujo tipo edición de coleccionista.
                 </p>
               </div>
             </div>

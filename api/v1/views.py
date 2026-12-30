@@ -997,7 +997,7 @@ def _acabados_config():
     cantos_config = _on('acabado_cantos_pintados_habilitado', True)
     return {
         'esquineros': esquineros_config and not stock_bajo,
-        'cantos_pintados': cantos_config and not stock_bajo,
+        'cantos_pintados': False,
         'esquineros_configurado': esquineros_config,
         'cantos_pintados_configurado': cantos_config,
         'esquineros_stock_bajo': stock_bajo,
@@ -2602,23 +2602,17 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
 
         datos = serializer.validated_data
 
+        if datos['estado'] == 'Entregado':
+            return Response(
+                {
+                    'ok': False,
+                    'error': 'El estado Entregado solo se aplica desde Confirmar entrega.',
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
             with transaction.atomic():
-                if datos['estado'] == 'Entregado':
-                    monto_cup = datos.get('monto_cup') or Decimal('0')
-                    monto_usd = datos.get('monto_usd') or Decimal('0')
-                    if monto_cup > 0 or monto_usd > 0:
-                        ServicioFinanzas.registrar_pago_mixto(
-                            pedido,
-                            monto_cup=monto_cup,
-                            monto_usd=monto_usd,
-                            tasa_aplicada=datos.get('tasa_aplicada'),
-                            metodo=datos.get('metodo') or 'EFECTIVO',
-                            categoria='SALDO_CLIENTE',
-                            permitir_vuelto=True,
-                            exigir_saldo_exacto=True,
-                        )
-
                 ServicioPedido.cambiar_estado(
                     pedido,
                     datos['estado'],
@@ -2774,6 +2768,14 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
         if not nuevo_estado:
             return Response(
                 {'ok': False, 'error': 'El estado indicado no existe.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if nuevo_estado.nombre == 'Entregado':
+            return Response(
+                {
+                    'ok': False,
+                    'error': 'El estado Entregado solo se aplica desde Confirmar entrega.',
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

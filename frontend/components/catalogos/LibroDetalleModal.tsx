@@ -46,8 +46,7 @@ export default function LibroDetalleModal({
   onSelectLibro,
 }: LibroDetalleModalProps) {
   const [esquineros, setEsquineros] = useState(false);
-  const [cantosPintados, setCantosPintados] = useState(false);
-  const esquinerosEfectivos = esquineros || cantosPintados;
+  const esquinerosEfectivos = esquineros;
   const [cantidad, setCantidad] = useState(1);
   const [recomendaciones, setRecomendaciones] = useState<LibroPublico[]>([]);
   const [cargandoRecomendaciones, setCargandoRecomendaciones] =
@@ -112,24 +111,22 @@ export default function LibroDetalleModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  const precioBase = Number((libro as any).precio_cup_referencia ?? (libro as any).precio_cup ?? libro.precio);
+  const precioBase = Number(libro.precio_cup_referencia ?? libro.precio_cup ?? libro.precio);
   const precioUnitario = calcularPrecioConAcabados(
     precioBase,
-    cantosPintados,
+    false,
     esquinerosEfectivos,
   );
   const total = precioUnitario * cantidad;
   const incrementoEsquineros =
     calcularPrecioConAcabados(precioBase, false, true) - precioBase;
-  const incrementoCantos =
-    calcularPrecioConAcabados(precioBase, true, false) - precioBase;
 
   function handleAddToCart() {
     if (!libro.disponible) {
       return;
     }
 
-    onAddToCart(libro, { esquineros: esquinerosEfectivos, cantosPintados, cantidad });
+    onAddToCart(libro, { esquineros: esquinerosEfectivos, cantosPintados: false, cantidad });
     setAgregado(true);
   }
 
@@ -171,7 +168,7 @@ export default function LibroDetalleModal({
               <BookImage
                 libro={libro}
                 llevaEsquineros={esquinerosEfectivos}
-                llevaCantosTintados={cantosPintados}
+                llevaCantosTintados={false}
                 className="aspect-[3/4] w-full max-w-sm rounded-xl"
               />
               {libro.descripcion ? (
@@ -198,31 +195,7 @@ export default function LibroDetalleModal({
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 transition hover:bg-slate-50">
                   <input
                     type="checkbox"
-                    checked={cantosPintados}
-                    onChange={(event) => setCantosPintados(event.target.checked)}
-                    className="mt-1 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
-                  />
-                  <span>
-                    <span className="block text-sm font-semibold text-ink">
-                      Cantos pintados
-                    </span>
-                    <span className="text-xs text-muted">
-                      Incluye esquineros · +{money(incrementoCantos, "CUP")}
-                    </span>
-                  </span>
-                </label>
-
-                <label
-                  className={`flex items-start gap-3 rounded-lg border border-line p-3 transition ${
-                    cantosPintados
-                      ? "cursor-not-allowed opacity-60"
-                      : "cursor-pointer hover:bg-slate-50"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
                     checked={esquinerosEfectivos}
-                    disabled={cantosPintados}
                     onChange={(event) => setEsquineros(event.target.checked)}
                     className="mt-1 h-4 w-4 rounded border-slate-300 text-brand focus:ring-brand"
                   />
@@ -231,9 +204,7 @@ export default function LibroDetalleModal({
                       Esquineros
                     </span>
                     <span className="text-xs text-muted">
-                      {cantosPintados
-                        ? "Incluidos con cantos pintados"
-                        : `+${money(incrementoEsquineros, "CUP")}`}
+                      +{money(incrementoEsquineros, "CUP")}
                     </span>
                   </span>
                 </label>

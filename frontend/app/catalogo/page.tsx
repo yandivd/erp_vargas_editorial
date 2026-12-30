@@ -41,7 +41,7 @@ export default function CatalogoPage() {
   const [tab, setTab] = useState<TabId>(tabParam === "favoritos" ? "favoritos" : "catalogo");
   const [carritoAbierto, setCarritoAbierto] = useState(tabParam === "carrito" || tabParam === "cesta" || searchParams.get("carrito") === "1" || searchParams.get("cesta") === "1");
   const [tema, setTema] = useState<TemaDecoracion>("navidad");
-  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
+  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: false });
   const [banners, setBanners] = useState<BannerPublico[]>([]);
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
 

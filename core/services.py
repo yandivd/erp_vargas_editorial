@@ -2723,10 +2723,6 @@ def calcular_materiales_criticos():
         Decimal('1'),
         _decimal(Parametro.get('libros_por_pomo_pegamento', 20)),
     )
-    esquineros_por_libro = max(
-        Decimal('0'),
-        _decimal(Parametro.get('esquineros_por_libro', 4)),
-    )
 
     pedidos_impresion = (
         Pedido.objects.filter(
@@ -2740,14 +2736,6 @@ def calcular_materiales_criticos():
             es_historico=False,
             estado__nombre__in=['Pendiente a impresión', 'Impreso'],
         )
-        .select_related('libro')
-    )
-    pedidos_taller = (
-        Pedido.objects.filter(
-            es_historico=False,
-            estado__nombre__in=ESTADOS_TIEMPO_ORDEN,
-        )
-        .filter(Q(lleva_esquineros=True) | Q(lleva_cantos_tintados=True))
         .select_related('libro')
     )
 
@@ -2765,10 +2753,6 @@ def calcular_materiales_criticos():
     libros_tinta_pegamento = sum(
         _decimal(pedido.cantidad or 1)
         for pedido in pedidos_tinta_pegamento
-    )
-    libros_esquineros = sum(
-        _decimal(pedido.cantidad or 1)
-        for pedido in pedidos_taller
     )
 
     def _pomos_necesarios(libros, libros_por_pomo):
@@ -2803,12 +2787,6 @@ def calcular_materiales_criticos():
                 libros_tinta_pegamento, libros_por_pomo_pegamento
             ),
             'unidad': 'pomo',
-        },
-        {
-            'material': 'Esquineros',
-            'nombres': ('Esquineros', 'Esquinero'),
-            'necesario': libros_esquineros * esquineros_por_libro,
-            'unidad': 'unidad',
         },
     ]
 

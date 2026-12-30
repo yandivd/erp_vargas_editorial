@@ -206,7 +206,7 @@ function Stepper({ pasoActual, maxPaso, irAPaso }: StepperProps) {
 export default function CheckoutPage() {
   const carritoItems = useCarrito();
   const favoritos = useFavoritos();
-  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: true });
+  const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: false });
   const items = useMemo(() => sanitizarCarritoPorConfig(carritoItems, acabadosConfig), [carritoItems, acabadosConfig]);
   const [libros, setLibros] = useState<Record<number, LibroPublico>>({});
   const [cargando, setCargando] = useState(true);
@@ -369,9 +369,7 @@ export default function CheckoutPage() {
   function construirMensaje(): string {
     const lineas = items.map((item, index) => {
       const libro = libros[item.libroId];
-      const acabados = [item.esquineros ? "esquineros" : null, item.cantosPintados ? "cantos pintados, esquineros" : null]
-        .filter((valor): valor is string => valor !== null)
-        .join(", ");
+      const acabados = item.esquineros ? "esquineros" : "";
       const subtotal = libro ? precioItemCup(libro, item) * item.cantidad : 0;
       return `${index + 1}. ${libro?.titulo ?? `Libro #${item.libroId}`} x${item.cantidad}${acabados ? ` (${acabados})` : ""} - ${money(subtotal, "CUP")}`;
     });
@@ -897,7 +895,7 @@ export default function CheckoutPage() {
                     ) : (
                       items.map((item) => {
                         const libro = libros[item.libroId];
-                        const acabados = [item.esquineros ? "Esquineros" : null, item.cantosPintados ? "Cantos pintados" : null].filter((v): v is string => v !== null);
+                        const acabados = item.esquineros ? ["Esquineros"] : [];
                         return (
                           <div key={`${item.libroId}-${item.esquineros}-${item.cantosPintados}`} className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 last:border-0 last:pb-0">
                             <div className="min-w-0">
