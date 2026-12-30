@@ -73,11 +73,17 @@ export function calcularPrecioConAcabados(
   return precioBase + incremento;
 }
 
+export type CostosEdicionEspecial = {
+  esquineros: number;
+  cantosPintados: number;
+};
+
 export function calcularCostoPorUnidad(
   paginas: number,
   llevaCantosTintados: boolean,
   llevaEsquineros: boolean,
   parametros: ParametrosCosto,
+  costosEdicionEspecial?: CostosEdicionEspecial,
 ): CostoCalculado {
   const paginasPorHoja = Math.trunc(parametros.paginas_por_hoja) || 1;
   const hojas = Math.floor((paginas + paginasPorHoja - 1) / paginasPorHoja);
@@ -88,8 +94,16 @@ export function calcularCostoPorUnidad(
     ? (parametros.precio_esquineros_paquete_usd / parametros.esquineros_por_paquete) * parametros.esquineros_por_libro
     : 0;
   const esquineros = llevaEsquineros || llevaCantosTintados;
-  const costoEsquineros = esquineros ? costoEsquinerosUsd * (parametros.tasa_cambio || 1) : 0;
-  const costoCantosTintados = llevaCantosTintados ? parametros.precio_cantos_pintados : 0;
+  const costoEsquineros = costosEdicionEspecial
+    ? redondear2(Math.max(0, costosEdicionEspecial.esquineros))
+    : esquineros
+      ? redondear2(costoEsquinerosUsd * (parametros.tasa_cambio || 1))
+      : 0;
+  const costoCantosTintados = costosEdicionEspecial
+    ? redondear2(Math.max(0, costosEdicionEspecial.cantosPintados))
+    : llevaCantosTintados
+      ? parametros.precio_cantos_pintados
+      : 0;
   const costoPortada = parametros.precio_portada;
   const costoEncuadernacion = paginas > parametros.paginas_para_grueso ? parametros.precio_encuadernacion_grueso : parametros.precio_encuadernacion;
   const costoElectricidad = parametros.libros_por_mes_estimado ? parametros.electricidad_mensual / parametros.libros_por_mes_estimado : 0;
@@ -106,8 +120,16 @@ export function calcularCostoPorUnidad(
   const margen = parametros.margen_min + proporcion * (parametros.margen_max - parametros.margen_min);
   const costoBase = redondear2(costoTotal - costoCantosTintados - costoEsquineros);
   const precioBase = Math.ceil((costoBase * (1 + margen)) / 100) * 100;
-  const incremento = llevaCantosTintados ? incrementoCantosTintados(precioBase) : esquineros ? incrementoEsquineros(precioBase) : 0;
-  const precioSugerido = precioBase + incremento;
+  const incremento = costosEdicionEspecial
+    ? 0
+    : llevaCantosTintados
+      ? incrementoCantosTintados(precioBase)
+      : esquineros
+        ? incrementoEsquineros(precioBase)
+        : 0;
+  const precioSugerido = costosEdicionEspecial
+    ? Math.ceil((costoTotal * (1 + margen)) / 100) * 100
+    : precioBase + incremento;
   const tasa = parametros.tasa_cambio || 1;
   const TASA_USD_FIJA = 930;
   const precioSugeridoUsd = Math.round((precioSugerido / TASA_USD_FIJA) * 10) / 10;

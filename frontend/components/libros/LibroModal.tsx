@@ -24,6 +24,8 @@ import DesgloseCostos from "@/components/ui/DesgloseCostos";
 import { apiFetch } from "@/lib/api";
 import {
   calcularCostoPorUnidad,
+  redondear2,
+  type CostosEdicionEspecial,
   type ParametrosCosto,
 } from "@/lib/costos";
 import { money } from "@/lib/format";
@@ -58,11 +60,29 @@ export default function LibroModal({ libro }: LibroModalProps) {
   const [precioManual, setPrecioManual] = useState(false);
   const [ocultoCatalogo, setOcultoCatalogo] = useState(false);
   const [edicionEspecial, setEdicionEspecial] = useState(false);
+  const [costoEsquinerosEdicion, setCostoEsquinerosEdicion] = useState("");
+  const [costoCantosEdicion, setCostoCantosEdicion] = useState("");
+  const costosEdicionInicializadosRef = useRef(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);
 
   const paginasNumero = Number(paginas);
+  const costosEdicionEspecial = useMemo<CostosEdicionEspecial | undefined>(() => {
+    if (!edicionEspecial) {
+      return undefined;
+    }
+    const esquineros = Number(costoEsquinerosEdicion);
+    const cantosPintados = Number(costoCantosEdicion);
+    return {
+      esquineros: Number.isFinite(esquineros) ? esquineros : 0,
+      cantosPintados: Number.isFinite(cantosPintados) ? cantosPintados : 0,
+    };
+  }, [edicionEspecial, costoEsquinerosEdicion, costoCantosEdicion]);
+  const costoEdicionEspecialTotal =
+    (costosEdicionEspecial?.esquineros ?? 0) +
+    (costosEdicionEspecial?.cantosPintados ?? 0);
+
   const calculo = useMemo(() => {
     if (
       !parametros ||
@@ -74,11 +94,12 @@ export default function LibroModal({ libro }: LibroModalProps) {
 
     return calcularCostoPorUnidad(
       Math.trunc(paginasNumero),
-      false,
-      false,
+      Boolean(costosEdicionEspecial),
+      Boolean(costosEdicionEspecial),
       parametros,
+      costosEdicionEspecial,
     );
-  }, [parametros, paginasNumero]);
+  }, [parametros, paginasNumero, costosEdicionEspecial]);
   const precioSugeridoCup = calculo?.precio_sugerido ?? 0;
   const precioSugeridoUsd =
     calculo?.precio_sugerido_usd ??
@@ -86,6 +107,18 @@ export default function LibroModal({ libro }: LibroModalProps) {
   const precioEfectivoUsd = !precioManual && calculo
     ? String(precioSugeridoUsd)
     : precioUsd;
+
+  function aplicarCostosPorDefecto(params: ParametrosCosto) {
+    const esquinerosUsd = params.esquineros_por_paquete
+      ? (params.precio_esquineros_paquete_usd / params.esquineros_por_paquete) *
+        params.esquineros_por_libro
+      : 0;
+    setCostoEsquinerosEdicion(
+      String(redondear2(esquinerosUsd * (params.tasa_cambio || 1))),
+    );
+    setCostoCantosEdicion(String(redondear2(params.precio_cantos_pintados)));
+    costosEdicionInicializadosRef.current = true;
+  }
 
   useEffect(() => {
     if (!abierto || parametros) {
@@ -98,6 +131,9 @@ export default function LibroModal({ libro }: LibroModalProps) {
       .then((data) => {
         if (!cancelado) {
           setParametros(data.parametros);
+          if (!costosEdicionInicializadosRef.current) {
+            aplicarCostosPorDefecto(data.parametros);
+          }
           setParametrosError(null);
         }
       })
@@ -152,6 +188,9 @@ export default function LibroModal({ libro }: LibroModalProps) {
     setPrecioManual(esEdicion);
     setOcultoCatalogo(Boolean(libro?.oculto_catalogo));
     setEdicionEspecial(Boolean(libro?.edicion_especial));
+    if (parametros) {
+      aplicarCostosPorDefecto(parametros);
+    }
     setImagenFile(null);
     setImagenPreviewUrl(null);
     setImagenBase(libro?.imagen_base || libro?.imagen || "");
@@ -487,11 +526,59 @@ export default function LibroModal({ libro }: LibroModalProps) {
                   <span>
                     Edición especial
                     <span className="mt-0.5 block text-xs font-normal text-muted">
-                      Se mostrará en la sección &quot;Ediciones especiales&quot; del catálogo público.
+                      Se mostrará en la sección &quot;Ediciones especiales&quot; del catálogo público e incluye costos adicionales de acabados.
                     </span>
                   </span>
                 </label>
               </div>
+
+              {edicionEspecial ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3">
+                  <p className="text-sm font-semibold text-amber-900">
+                    Costo de la edición especial (CUP por libro)
+                  </p>
+                  <p className="mt-0.5 text-xs text-amber-800">
+                    Indica el costo de lo que incluye esta edición. El precio recomendado aplica el margen sobre el costo total.
+                  </p>
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="libro-costo-esquineros" className={labelClass}>
+                        Esquineros (CUP)
+                      </label>
+                      <input
+                        id="libro-costo-esquineros"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={costoEsquinerosEdicion}
+                        onChange={(event) => setCostoEsquinerosEdicion(event.target.value)}
+                        disabled={guardando}
+                        className={inputClass}
+                        placeholder="250"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="libro-costo-cantos" className={labelClass}>
+                        Cantos pintados (CUP)
+                      </label>
+                      <input
+                        id="libro-costo-cantos"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={costoCantosEdicion}
+                        onChange={(event) => setCostoCantosEdicion(event.target.value)}
+                        disabled={guardando}
+                        className={inputClass}
+                        placeholder="3000"
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-2 text-xs font-semibold text-amber-900">
+                    Total edición especial: {money(costoEdicionEspecialTotal, "CUP")}
+                  </p>
+                </div>
+              ) : null}
 
                 <div>
                   <label className={labelClass}>Imágenes por capas (URL)</label>
@@ -603,6 +690,13 @@ export default function LibroModal({ libro }: LibroModalProps) {
                         </button>
                       ) : null}
                     </div>
+                    {edicionEspecial ? (
+                      <p className="text-xs text-blue-800">
+                        Edición especial: esquineros {money(costosEdicionEspecial?.esquineros ?? 0, "CUP")} +
+                        cantos pintados {money(costosEdicionEspecial?.cantosPintados ?? 0, "CUP")} =
+                        {money(costoEdicionEspecialTotal, "CUP")} incluidos en el costo total.
+                      </p>
+                    ) : null}
                     <DesgloseCostos
                       costo={calculo}
                       className="border-t border-blue-200 pt-2 text-blue-800"
