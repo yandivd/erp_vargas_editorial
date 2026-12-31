@@ -11,6 +11,8 @@ export type Libro = {
   disponible?: boolean;
   oculto_catalogo?: boolean;
   edicion_especial?: boolean;
+  costo_esquineros_edicion?: string | number | null;
+  costo_cantos_pintados_edicion?: string | number | null;
   imagen: string | null;
   imagen_base?: string | null;
   imagen_con_esquineros?: string | null;

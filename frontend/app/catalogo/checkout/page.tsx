@@ -207,8 +207,15 @@ export default function CheckoutPage() {
   const carritoItems = useCarrito();
   const favoritos = useFavoritos();
   const [acabadosConfig, setAcabadosConfig] = useState<AcabadosConfig>({ esquineros: true, cantos_pintados: false });
-  const items = useMemo(() => sanitizarCarritoPorConfig(carritoItems, acabadosConfig), [carritoItems, acabadosConfig]);
   const [libros, setLibros] = useState<Record<number, LibroPublico>>({});
+  const items = useMemo(
+    () => sanitizarCarritoPorConfig(carritoItems, acabadosConfig, libros),
+    [carritoItems, acabadosConfig, libros],
+  );
+  const idsKey = useMemo(
+    () => Array.from(new Set(carritoItems.map((item) => item.libroId))).sort((a, b) => a - b).join(","),
+    [carritoItems],
+  );
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario>(FORMULARIO_INICIAL);
@@ -255,12 +262,12 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (carritoItems.length === 0) return;
-    const saneado = sanitizarCarritoPorConfig(carritoItems, acabadosConfig);
+    const saneado = sanitizarCarritoPorConfig(carritoItems, acabadosConfig, libros);
     if (JSON.stringify(saneado) !== JSON.stringify(carritoItems)) escribirCarrito(saneado);
-  }, [acabadosConfig, carritoItems]);
+  }, [acabadosConfig, carritoItems, libros]);
 
   useEffect(() => {
-    const ids = Array.from(new Set(items.map((item) => item.libroId)));
+    const ids = idsKey ? idsKey.split(",").map(Number) : [];
     const controller = new AbortController();
     let cancelado = false;
     async function cargarLibros() {
@@ -288,7 +295,7 @@ export default function CheckoutPage() {
     }
     cargarLibros();
     return () => { cancelado = true; controller.abort(); };
-  }, [items]);
+  }, [idsKey]);
 
   const total = useMemo(
     () =>

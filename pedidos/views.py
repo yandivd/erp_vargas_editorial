@@ -583,8 +583,8 @@ def nuevo_pedido_modal(request):
                 cliente=cliente,
                 libro=libro,
                 cantidad=form.cleaned_data['cantidad'],
-                lleva_cantos_tintados=form.cleaned_data.get('lleva_cantos_tintados', False),
-                lleva_esquineros=form.cleaned_data.get('lleva_esquineros', False),
+                lleva_cantos_tintados=bool(libro.edicion_especial) or form.cleaned_data.get('lleva_cantos_tintados', False),
+                lleva_esquineros=bool(libro.edicion_especial) or form.cleaned_data.get('lleva_esquineros', False),
                 precio_venta=form.cleaned_data['precio_venta'],
                 descuento_aplicado=descuento,
                 codigo_descuento=cod_obj,
@@ -597,6 +597,7 @@ def nuevo_pedido_modal(request):
                 referencia_externa=siguiente_ref,
             )
 
+            ServicioPedido.consumir_materiales(pedido, momento='CONFIRMACION')
             ServicioFidelidad.registrar_compra(pedido)
 
             # 7. Incrementar uso del código

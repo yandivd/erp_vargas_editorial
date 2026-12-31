@@ -28,6 +28,7 @@ type PedidoActionsProps = {
   estadoActual: number;
   estados: EstadoPedido[];
   saldoPendiente: number;
+  libroEdicionEspecial?: boolean;
 };
 
 type TasaCambioResponse = {
@@ -48,6 +49,7 @@ export default function PedidoActions({
   estadoActual,
   estados,
   saldoPendiente,
+  libroEdicionEspecial = false,
 }: PedidoActionsProps) {
   const router = useRouter();
   const [modalOpen, setModalOpen] = useState(false);
@@ -71,7 +73,10 @@ export default function PedidoActions({
   const [pagoError, setPagoError] = useState<string | null>(null);
 
   const estadosDisponibles = estados.filter(
-    (item) => (item.activo || item.id === estadoActual) && item.nombre !== "Entregado",
+    (item) =>
+      (item.activo || item.id === estadoActual) &&
+      item.nombre !== "Entregado" &&
+      (libroEdicionEspecial || item.nombre !== "Pendiente a Cantos Pintados"),
   );
 
   const montoCupNumero = Number(montoCup || 0);

@@ -323,45 +323,109 @@ export default function PedidosTable({
     }
   }
 
-  function mensajeConfirmacion(pedido: PedidoListItem): string {
-    const anticipo = Math.round(Number(pedido.anticipo_requerido || 0));
+  function mensajeConfirmacion(
+    pedido: PedidoListItem,
+    opciones?: { anticipo?: number; saldo?: number; bonoAplicado?: number },
+  ): string {
+    const anticipo = Math.round(
+      Number(opciones?.anticipo ?? pedido.anticipo_requerido ?? 0),
+    );
     const total = Math.round(Number(pedido.precio_venta || 0));
-    const saldo = Math.max(0, total - anticipo);
-    return [
+    const saldo = Math.max(
+      0,
+      Math.round(Number(opciones?.saldo ?? total - anticipo)),
+    );
+    const lineas = [
       `Hola ${pedido.cliente_nombre || ""}, confirmamos la recepción del anticipo de su pedido.`.trim(),
       "",
       `Libro: ${pedido.libro_titulo}`,
+    ];
+    if ((opciones?.bonoAplicado ?? 0) > 0) {
+      lineas.push(`Bono fidelidad aplicado: ${Math.round(opciones?.bonoAplicado ?? 0)} CUP`);
+    }
+    lineas.push(
       `Anticipo recibido: ${anticipo} CUP`,
       `Saldo pendiente al entregar: ${saldo} CUP`,
       "",
       "Su pedido ya pasó a producción. Le avisaremos cuando esté listo para la entrega.",
-    ].join("\n");
+    );
+    return lineas.join("\n");
   }
 
   async function confirmarPago(pedido: PedidoListItem) {
     if (confirmandoId) return;
-    const ok = window.confirm(`¿Confirmar pago/anticipo del pedido #${pedido.referencia_externa ?? pedido.id}? Pasará a "Pendiente a impresión".`);
-    if (!ok) return;
+    const bonoSaldo = Number(pedido.cliente_bono_saldo || 0);
+    const puedeAplicarBono = Boolean(pedido.cliente_id) && bonoSaldo >= 5000;
+    let aplicarBono = false;
+
+    if (puedeAplicarBono) {
+      const aplicar = window.confirm(
+        `El cliente tiene bono de fidelidad disponible (${Math.round(Math.min(bonoSaldo, 5000))} CUP).\n\n` +
+          `¿Aplicar bono antes de confirmar?\n` +
+          `Se descuentan 5000 CUP del precio: 2500 CUP del anticipo y 2500 CUP del saldo.\n\n` +
+          `Aceptar = aplicar bono y confirmar.\nCancelar = continuar sin aplicar bono.`,
+      );
+      if (aplicar) {
+        aplicarBono = true;
+      } else {
+        const continuar = window.confirm(
+          `¿Confirmar pago/anticipo del pedido #${pedido.referencia_externa ?? pedido.id} SIN aplicar bono?`,
+        );
+        if (!continuar) return;
+      }
+    } else {
+      const ok = window.confirm(
+        `¿Confirmar pago/anticipo del pedido #${pedido.referencia_externa ?? pedido.id}? Pasará a "Pendiente a impresión".`,
+      );
+      if (!ok) return;
+    }
+
     setConfirmandoId(pedido.id);
     setMessage(null);
     try {
-      const monto = Number(pedido.anticipo_requerido || 0);
+      const monto = Math.max(
+        0,
+        Number(pedido.anticipo_requerido || 0) - (aplicarBono ? 2500 : 0),
+      );
       const respuesta = await apiFetch<{
-        pedido?: { referencia_externa?: number | null };
+        pedido?: PedidoListItem & { referencia_externa?: number | null };
+        bono_aplicado?: number;
       }>(`pedidos/${pedido.id}/confirmar-pago`, {
         method: "POST",
         body: JSON.stringify({
           metodo: "EFECTIVO",
           monto_cup: monto > 0 ? monto : 0,
           monto_usd: 0,
+          aplicar_bono_fidelidad: aplicarBono,
         }),
       });
+      const pedidoConfirmado = respuesta?.pedido;
       const referencia =
-        respuesta?.pedido?.referencia_externa ?? pedido.referencia_externa ?? pedido.id;
-      const texto = mensajeConfirmacion(pedido);
+        pedidoConfirmado?.referencia_externa ?? pedido.referencia_externa ?? pedido.id;
+      const texto = mensajeConfirmacion(pedidoConfirmado ?? pedido, {
+        anticipo:
+          pedidoConfirmado != null
+            ? Math.max(
+                0,
+                Number(pedidoConfirmado.precio_venta || 0) -
+                  Number(pedidoConfirmado.saldo_pendiente || 0),
+              )
+            : monto,
+        saldo:
+          pedidoConfirmado != null
+            ? Number(pedidoConfirmado.saldo_pendiente || 0)
+            : Math.max(0, Number(pedido.precio_venta || 0) - (aplicarBono ? 5000 : 0) - monto),
+        bonoAplicado: Number(respuesta?.bono_aplicado || (aplicarBono ? 5000 : 0)),
+      });
       try {
         await navigator.clipboard.writeText(texto);
-        setMessage({ type: "success", text: `Pedido #${referencia} confirmado. Mensaje copiado al portapapeles.` });
+        setMessage({
+          type: "success",
+          text:
+            Number(respuesta?.bono_aplicado || 0) > 0
+              ? `Pedido #${referencia} confirmado con bono aplicado. Mensaje copiado al portapapeles.`
+              : `Pedido #${referencia} confirmado. Mensaje copiado al portapapeles.`,
+        });
       } catch {
         window.prompt("Pedido confirmado. Copia este mensaje para el cliente:", texto);
         setMessage({ type: "success", text: `Pedido #${referencia} confirmado.` });

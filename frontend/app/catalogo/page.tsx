@@ -79,13 +79,6 @@ export default function CatalogoPage() {
   const carrito = useCarrito();
   const favoritosSet = useMemo(() => new Set(favoritos), [favoritos]);
 
-  useEffect(() => {
-    if (carrito.length === 0) return;
-    const saneado = sanitizarCarritoPorConfig(carrito, acabadosConfig);
-    const changed = JSON.stringify(saneado) !== JSON.stringify(carrito);
-    if (changed) escribirCarrito(saneado);
-  }, [acabadosConfig, carrito]);
-
   // Recomendaciones personalizadas
   const [recomendados, setRecomendados] = useState<LibroPublico[]>([]);
   const [loadingRecs, setLoadingRecs] = useState(true);
@@ -120,6 +113,13 @@ export default function CatalogoPage() {
   const [cargandoFavoritos, setCargandoFavoritos] = useState(true);
   const [errorFavoritos, setErrorFavoritos] = useState<string | null>(null);
   const [carritoLibros, setCarritoLibros] = useState<Record<number, LibroPublico>>({});
+
+  useEffect(() => {
+    if (carrito.length === 0) return;
+    const saneado = sanitizarCarritoPorConfig(carrito, acabadosConfig, carritoLibros);
+    const changed = JSON.stringify(saneado) !== JSON.stringify(carrito);
+    if (changed) escribirCarrito(saneado);
+  }, [acabadosConfig, carrito, carritoLibros]);
   const [cargandoCarrito, setCargandoCarrito] = useState(false);
 
   useEffect(() => () => { if (debounceRef.current !== null) window.clearTimeout(debounceRef.current); }, []);
