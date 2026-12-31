@@ -2120,7 +2120,9 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
     pagination_class = PedidoPagination
-    queryset = Pedido.objects.select_related('cliente', 'libro', 'estado').all()
+    queryset = Pedido.objects.select_related(
+        'cliente', 'cliente__tarjeta_fidelidad', 'libro', 'estado'
+    ).all()
 
     ORDENES = {
         'ref_asc': (F('referencia_externa').asc(nulls_last=True), 'id'),
@@ -2367,8 +2369,8 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                     cliente=cliente,
                     libro=libro,
                     cantidad=1,
-                    lleva_cantos_tintados=bool(data.get('lleva_cantos_tintados')),
-                    lleva_esquineros=bool(data.get('lleva_esquineros')),
+                    lleva_cantos_tintados=bool(libro.edicion_especial) or bool(data.get('lleva_cantos_tintados')),
+                    lleva_esquineros=bool(libro.edicion_especial) or bool(data.get('lleva_esquineros')),
                     precio_usd=precio_usd,
                     tasa_cambio_pedido=Decimal(str(tasa_pedido)),
                     precio_venta=precio_venta_cup,
@@ -2392,6 +2394,7 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                     referencia_externa=siguiente_ref,
                 )
                 pedido.calcular_fecha_entrega()
+                ServicioPedido.consumir_materiales(pedido, momento='CONFIRMACION')
 
                 if bono_pedido > 0:
                     descuento_bono = ServicioFidelidad.aplicar_bono(
@@ -2411,8 +2414,8 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                             },
                             status=status.HTTP_400_BAD_REQUEST,
                         )
-
-                ServicioFidelidad.registrar_compra(pedido)
+                else:
+                    ServicioFidelidad.registrar_compra(pedido)
 
                 if cod_obj:
                     cod_obj.usos_actuales += 1
@@ -2963,20 +2966,24 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
             )
         datos = serializer.validated_data
         try:
-            pedido, resultado_pago = ServicioPedido.confirmar_pago_pedido(
+            pedido, resultado_pago, bono_aplicado = ServicioPedido.confirmar_pago_pedido(
                 pedido,
                 metodo=datos.get('metodo') or 'EFECTIVO',
                 monto_cup=datos.get('monto_cup') or Decimal('0'),
                 monto_usd=datos.get('monto_usd') or Decimal('0'),
                 tasa_aplicada=datos.get('tasa_aplicada'),
                 usuario=request.user.username,
+                aplicar_bono_fidelidad=bool(datos.get('aplicar_bono_fidelidad')),
             )
         except ValueError as error:
             return Response(
                 {'ok': False, 'error': str(error)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        payload = {'pedido': self.get_serializer(pedido).data}
+        payload = {
+            'pedido': self.get_serializer(pedido).data,
+            'bono_aplicado': float(bono_aplicado or 0),
+        }
         if resultado_pago:
             mov = resultado_pago.get('movimiento')
             payload['movimiento_id'] = mov.id if mov else None

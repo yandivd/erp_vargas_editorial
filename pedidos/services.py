@@ -630,6 +630,13 @@ class ServicioPedido:
                 'El estado indicado no se puede usar como estado paralelo.'
             )
 
+        if nombre == 'Pendiente a Cantos Pintados' and not (
+            pedido.libro_id and pedido.libro.edicion_especial
+        ):
+            raise ValueError(
+                'El estado "Pendiente a Cantos Pintados" solo aplica a pedidos de edición especial.'
+            )
+
         estado = Estado.objects.get(nombre=nombre)
         if not estado.activo or estado.es_final:
             raise ValueError('El estado paralelo no está activo.')
@@ -863,12 +870,24 @@ class ServicioPedido:
                 from inventario.services import ServicioInventario
                 stock_ok = not ServicioInventario.esquineros_stock_bajo()
                 esquineros_hab = stock_ok and str(Parametro.get('acabado_esquineros_habilitado', 1)) != '0'
-                lleva_cantos_tintados = False
-                lleva_esquineros = bool(item.get('esquineros')) and esquineros_hab
+                es_edicion_especial = bool(libro.edicion_especial)
+                lleva_cantos_tintados = es_edicion_especial
+                lleva_esquineros = es_edicion_especial or (
+                    bool(item.get('esquineros')) and esquineros_hab
+                )
                 precio_usd = Decimal(str(libro.precio_usd or 0))
                 precio_base = (precio_usd * tasa).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
                 precio_base = redondear_cup_50(precio_base)
-                precio_unitario = _precio_por_acabados(precio_base, libro.paginas or 0, lleva_cantos_tintados, lleva_esquineros)
+                precio_unitario = (
+                    precio_base
+                    if es_edicion_especial
+                    else _precio_por_acabados(
+                        precio_base,
+                        libro.paginas or 0,
+                        lleva_cantos_tintados,
+                        lleva_esquineros,
+                    )
+                )
                 precio_venta = (Decimal(str(precio_unitario)) * cantidad).quantize(Decimal('0.01'))
 
                 anticipo_requerido = (precio_venta / Decimal('2')).quantize(Decimal('0.01'))
@@ -901,6 +920,7 @@ class ServicioPedido:
                 )
                 pedido.calcular_fecha_entrega()
                 pedido.save(update_fields=['fecha_entrega_prometida'])
+                ServicioPedido.consumir_materiales(pedido, momento='CONFIRMACION')
                 HistorialEstado.objects.create(
                     pedido=pedido,
                     estado_anterior=None,
@@ -936,18 +956,68 @@ class ServicioPedido:
         return {'pedidos': pedidos, 'cliente': cliente, 'lead': lead, 'total_cup': total}
 
     @staticmethod
-    def confirmar_pago_pedido(pedido, *, metodo='EFECTIVO', monto_cup=0, monto_usd=0, tasa_aplicada=None, usuario=''):
+    def confirmar_pago_pedido(
+        pedido,
+        *,
+        metodo='EFECTIVO',
+        monto_cup=0,
+        monto_usd=0,
+        tasa_aplicada=None,
+        usuario='',
+        aplicar_bono_fidelidad=False,
+    ):
         from finanzas.services import ServicioFinanzas
         from clientes.models import Lead
+        from clientes.services import ServicioFidelidad
 
         with transaction.atomic():
             pedido = Pedido.objects.select_for_update().select_related('cliente', 'libro', 'estado').get(pk=pedido.pk)
             if not pedido.estado or pedido.estado.nombre != 'Por Confirmar':
                 raise ValueError('Solo se pueden confirmar pedidos en estado "Por Confirmar".')
 
+            bono_aplicado = Decimal('0')
+            if aplicar_bono_fidelidad and pedido.cliente_id:
+                if Decimal(str(pedido.bono_fidelidad_aplicado or 0)) > 0:
+                    raise ValueError('Este pedido ya tiene un bono de fidelidad aplicado.')
+                bono_disponible = Decimal('0')
+                tarjeta = ServicioFidelidad.obtener_tarjeta(pedido.cliente, crear=False)
+                if tarjeta:
+                    bono_disponible = Decimal(str(tarjeta.bono_saldo or 0))
+                if bono_disponible < Decimal('5000.00'):
+                    raise ValueError('El cliente no tiene un bono de fidelidad disponible de 5000 CUP.')
+                bono_aplicado = Decimal('5000.00')
+                if bono_aplicado > 0:
+                    mitad = (bono_aplicado / Decimal('2')).quantize(Decimal('0.01'))
+                    pedido.precio_venta = max(Decimal('0.00'), Decimal(str(pedido.precio_venta or 0)) - bono_aplicado)
+                    pedido.anticipo_requerido = max(Decimal('0.00'), Decimal(str(pedido.anticipo_requerido or 0)) - mitad)
+                    pedido.bono_fidelidad_aplicado = (
+                        Decimal(str(pedido.bono_fidelidad_aplicado or 0)) + bono_aplicado
+                    )
+                    pedido.save(update_fields=[
+                        'precio_venta',
+                        'anticipo_requerido',
+                        'bono_fidelidad_aplicado',
+                        'saldo_pendiente',
+                    ])
+                    descuento_real = ServicioFidelidad.aplicar_bono(
+                        pedido.cliente,
+                        bono_aplicado,
+                        pedido=pedido,
+                    )
+                    if descuento_real != bono_aplicado:
+                        raise ValueError('No se pudo aplicar el bono de fidelidad. El saldo pudo haber cambiado.')
+
             estado_destino = ServicioPedido.obtener_estado_pendiente_impresion()
             monto_cup = Decimal(str(monto_cup or 0))
             monto_usd = Decimal(str(monto_usd or 0))
+            anticipo_pendiente = max(
+                Decimal('0.00'),
+                Decimal(str(pedido.anticipo_requerido or 0)) - Decimal(str(pedido.anticipo_recibido or 0)),
+            )
+            if aplicar_bono_fidelidad and monto_usd <= 0:
+                monto_cup = anticipo_pendiente
+            elif monto_cup <= 0 and monto_usd <= 0:
+                monto_cup = anticipo_pendiente
             resultado_pago = None
             if monto_cup > 0 or monto_usd > 0:
                 resultado_pago = ServicioFinanzas.registrar_pago_mixto(
@@ -966,8 +1036,6 @@ class ServicioPedido:
                 usuario=usuario,
                 notas='Pago confirmado desde panel (pedido web)',
             )
-            # Consumo de esquineros al confirmar pago (4 por libro si aplica).
-            ServicioPedido.consumir_materiales(pedido, momento='CONFIRMACION')
 
             if pedido.cliente_id:
                 ServicioPedido._upsert_lead_checkout(
@@ -988,7 +1056,7 @@ class ServicioPedido:
                             lead.save(update_fields=['estado', 'cliente', 'fecha_conversion', 'fecha_actualizacion'])
 
             pedido.refresh_from_db()
-            return pedido, resultado_pago
+            return pedido, resultado_pago, bono_aplicado
 
     @staticmethod
     def confirmar_pedidos_masivo(pedido_ids, *, metodo='EFECTIVO', usuario=''):
@@ -1032,7 +1100,7 @@ class ServicioPedido:
             confirmados = []
             for pedido in pedidos:
                 monto_cup = Decimal(str(pedido.anticipo_requerido or 0))
-                pedido_confirmado, resultado_pago = (
+                pedido_confirmado, resultado_pago, bono_aplicado = (
                     ServicioPedido.confirmar_pago_pedido(
                         pedido,
                         metodo=metodo,
@@ -1040,7 +1108,7 @@ class ServicioPedido:
                         usuario=usuario,
                     )
                 )
-                confirmados.append((pedido_confirmado, resultado_pago))
+                confirmados.append((pedido_confirmado, resultado_pago, bono_aplicado))
 
         return confirmados
 
@@ -1176,6 +1244,14 @@ class ServicioPedido:
         estado_anterior = pedido.estado
         nuevo_estado = Estado.objects.get(nombre=nombre_nuevo_estado)
 
+        if (
+            nuevo_estado.nombre == 'Pendiente a Cantos Pintados'
+            and not (pedido.libro_id and pedido.libro.edicion_especial)
+        ):
+            raise ValueError(
+                'El estado "Pendiente a Cantos Pintados" solo aplica a pedidos de edición especial.'
+            )
+
         if estado_anterior and estado_anterior.id == nuevo_estado.id:
             return pedido
 
@@ -1227,9 +1303,6 @@ class ServicioPedido:
 
         elif nuevo_estado.nombre == 'Pendiente a Encuadernado':
             ServicioPedido.crear_servicio_encuadernado(pedido, proveedor_id)
-
-        elif nuevo_estado.nombre == 'Listo para Entregar':
-            ServicioPedido.consumir_materiales(pedido, momento='ENTREGA')
 
         elif nuevo_estado.nombre == 'Entregado':
             entrega = pedido.entregas.select_related('cliente').order_by('id').first()
@@ -1361,7 +1434,7 @@ class ServicioPedido:
         )
 
     @staticmethod
-    def _crear_servicio_externo(pedido, tipo, monto, proveedor_id=None):
+    def _crear_servicio_externo(pedido, tipo, monto, proveedor_id=None, usar_monto_exacto=False):
         """Crea el servicio con el proveedor resuelto y su lote correspondiente."""
         if ServicioExterno.objects.filter(pedido=pedido, tipo=tipo).exists():
             return
@@ -1372,10 +1445,11 @@ class ServicioPedido:
         if not proveedores:
             return
         proveedor = proveedores[0]
-        monto = ServicioPedido.monto_servicio_para_proveedor(
-            proveedor,
-            monto,
-        )
+        if not usar_monto_exacto:
+            monto = ServicioPedido.monto_servicio_para_proveedor(
+                proveedor,
+                monto,
+            )
         lote = ServicioPedido._obtener_o_crear_lote(proveedor, tipo)
         ServicioExterno.objects.create(
             pedido=pedido,
@@ -1417,12 +1491,22 @@ class ServicioPedido:
 
     @staticmethod
     def crear_servicio_cantos_pintados(pedido, proveedor_id=None):
-        monto = Parametro.get('precio_cantos_pintados', 2500)
+        libro = getattr(pedido, 'libro', None)
+        monto_editado = Decimal('0')
+        if libro is not None and libro.edicion_especial:
+            monto_editado = Decimal(str(libro.costo_cantos_pintados_edicion or 0))
+        if monto_editado > 0:
+            monto = monto_editado
+            usar_monto_exacto = True
+        else:
+            monto = Parametro.get('precio_cantos_pintados', 2500)
+            usar_monto_exacto = False
         ServicioPedido._crear_servicio_externo(
             pedido,
             'CANTOS_PINTADOS',
             monto,
             proveedor_id,
+            usar_monto_exacto=usar_monto_exacto,
         )
 
     @staticmethod

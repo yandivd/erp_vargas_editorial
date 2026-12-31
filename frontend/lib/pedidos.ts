@@ -40,9 +40,11 @@ export type PedidoListItem = {
   cliente_provincia: string;
   cliente_municipio: string;
   cliente_costo_mensajeria: number;
+  cliente_bono_saldo?: number | string;
   libro_id: number;
   libro_titulo: string;
   libro_autor: string;
+  libro_edicion_especial?: boolean;
   cantidad: number;
   lleva_cantos_tintados: boolean;
   lleva_esquineros: boolean;

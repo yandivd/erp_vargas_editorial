@@ -244,6 +244,10 @@ class ConfirmarPagoPedidoSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
     )
+    aplicar_bono_fidelidad = serializers.BooleanField(
+        required=False,
+        default=False,
+    )
 
 
 
@@ -543,6 +547,8 @@ class LibroListV1Serializer(serializers.ModelSerializer):
             'disponible',
             'oculto_catalogo',
             'edicion_especial',
+            'costo_esquineros_edicion',
+            'costo_cantos_pintados_edicion',
             'imagen',
             'imagen_base',
             'imagen_con_esquineros',
@@ -555,6 +561,8 @@ class LibroListV1Serializer(serializers.ModelSerializer):
             'disponible': {'required': False},
             'oculto_catalogo': {'required': False},
             'edicion_especial': {'required': False},
+            'costo_esquineros_edicion': {'required': False},
+            'costo_cantos_pintados_edicion': {'required': False},
             'imagen_base': {'required': False, 'allow_blank': True},
             'imagen_con_esquineros': {'required': False, 'allow_blank': True},
             'imagen_con_cantos': {'required': False, 'allow_blank': True},
@@ -898,9 +906,11 @@ class PedidoListV1Serializer(serializers.ModelSerializer):
     cliente_provincia = serializers.SerializerMethodField()
     cliente_municipio = serializers.SerializerMethodField()
     cliente_costo_mensajeria = serializers.SerializerMethodField()
+    cliente_bono_saldo = serializers.SerializerMethodField()
     libro_id = serializers.IntegerField(read_only=True)
     libro_titulo = serializers.SerializerMethodField()
     libro_autor = serializers.SerializerMethodField()
+    libro_edicion_especial = serializers.SerializerMethodField()
     estado_id = serializers.IntegerField(read_only=True)
     estado_nombre = serializers.SerializerMethodField()
     estado_color = serializers.SerializerMethodField()
@@ -920,9 +930,11 @@ class PedidoListV1Serializer(serializers.ModelSerializer):
             'cliente_provincia',
             'cliente_municipio',
             'cliente_costo_mensajeria',
+            'cliente_bono_saldo',
             'libro_id',
             'libro_titulo',
             'libro_autor',
+            'libro_edicion_especial',
             'cantidad',
             'lleva_cantos_tintados',
             'lleva_esquineros',
@@ -970,11 +982,22 @@ class PedidoListV1Serializer(serializers.ModelSerializer):
             return 0
         return float(costo_mensajeria_para_cliente(obj.cliente))
 
+    def get_cliente_bono_saldo(self, obj):
+        if not obj.cliente_id:
+            return 0
+        try:
+            return float(obj.cliente.tarjeta_fidelidad.bono_saldo or 0)
+        except Exception:
+            return 0
+
     def get_libro_titulo(self, obj):
         return obj.libro.titulo if obj.libro_id else ''
 
     def get_libro_autor(self, obj):
         return obj.libro.autor if obj.libro_id else ''
+
+    def get_libro_edicion_especial(self, obj):
+        return bool(obj.libro_id and obj.libro.edicion_especial)
 
     def get_estado_nombre(self, obj):
         return obj.estado.nombre if obj.estado_id else ''

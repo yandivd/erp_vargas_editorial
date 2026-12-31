@@ -18,13 +18,23 @@ export type AcabadosConfig = {
   esquineros_stock_bajo?: boolean;
 };
 
-export function sanitizarItemPorConfig(item: CarritoItem, cfg: AcabadosConfig): CarritoItem {
-  const esquineros = cfg.esquineros && item.esquineros;
+export function sanitizarItemPorConfig(
+  item: CarritoItem,
+  cfg: AcabadosConfig,
+  esEdicionEspecial = false,
+): CarritoItem {
+  const esquineros = !esEdicionEspecial && cfg.esquineros && item.esquineros;
   return { ...item, cantosPintados: false, esquineros };
 }
 
-export function sanitizarCarritoPorConfig(carrito: CarritoItem[], cfg: AcabadosConfig): CarritoItem[] {
-  return carrito.map((item) => sanitizarItemPorConfig(item, cfg));
+export function sanitizarCarritoPorConfig(
+  carrito: CarritoItem[],
+  cfg: AcabadosConfig,
+  libros?: Record<number, { edicion_especial?: boolean }>,
+): CarritoItem[] {
+  return carrito.map((item) =>
+    sanitizarItemPorConfig(item, cfg, Boolean(libros?.[item.libroId]?.edicion_especial)),
+  );
 }
 
 function normalizarFavoritos(value: unknown): number[] {
@@ -201,7 +211,8 @@ export function escribirCarrito(next: CarritoItem[]): void {
 
 export function precioItemCup(libro: LibroPublico, item: Pick<CarritoItem, "esquineros" | "cantosPintados">): number {
   const precioBase = Number(libro.precio_cup_referencia ?? libro.precio_cup ?? libro.precio) || 0;
-  return calcularPrecioConAcabados(precioBase, item.cantosPintados, item.esquineros);
+  const llevaEsquineros = !libro.edicion_especial && item.esquineros;
+  return calcularPrecioConAcabados(precioBase, item.cantosPintados, llevaEsquineros);
 }
 
 export function precioItemUsd(libro: LibroPublico, item: Pick<CarritoItem, "esquineros" | "cantosPintados">): number {

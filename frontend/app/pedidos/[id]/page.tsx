@@ -141,6 +141,7 @@ export default async function PedidoDetailPage({ params }: PageProps) {
           estadoActual={pedido.estado_id}
           estados={estados}
           saldoPendiente={Number(pedido.saldo_pendiente)}
+          libroEdicionEspecial={Boolean(pedido.libro_edicion_especial)}
         />
       </div>
 
@@ -314,6 +315,7 @@ export default async function PedidoDetailPage({ params }: PageProps) {
         <PedidoEstadosParalelos
           pedidoId={pedido.id}
           estadosParalelos={pedido.estados_paralelos}
+          libroEdicionEspecial={Boolean(pedido.libro_edicion_especial)}
         />
       </div>
 

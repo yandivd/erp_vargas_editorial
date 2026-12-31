@@ -111,17 +111,18 @@ class ServicioInventario:
     
     @staticmethod
     def consumir_materiales_pedido(pedido, momento=None):
-        """Consume esquineros cuando corresponde.
+        """Consume esquineros al crear el pedido que los lleva.
 
-        Los cantos tintados incluyen esquineros. Se consume al confirmar un pedido
-        confirmado por pago o, por compatibilidad, al entregar si aún no se consumió.
+        Los cantos tintados incluyen esquineros. El consumo ocurre una sola vez
+        al crear el pedido (checkout del catálogo o creación interna) y nunca al
+        pasar a entregado.
         """
         from core.models import Parametro
         from decimal import Decimal
 
         movimientos = []
 
-        if momento not in (None, 'CONFIRMACION', 'ENTREGA', 'ESQUINEROS'):
+        if momento not in (None, 'CONFIRMACION'):
             return movimientos
 
         if not (pedido.lleva_esquineros or pedido.lleva_cantos_tintados):

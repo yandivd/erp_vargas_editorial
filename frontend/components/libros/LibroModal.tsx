@@ -188,8 +188,27 @@ export default function LibroModal({ libro }: LibroModalProps) {
     setPrecioManual(esEdicion);
     setOcultoCatalogo(Boolean(libro?.oculto_catalogo));
     setEdicionEspecial(Boolean(libro?.edicion_especial));
-    if (parametros) {
-      aplicarCostosPorDefecto(parametros);
+    if (
+      libro?.edicion_especial &&
+      (libro.costo_esquineros_edicion != null ||
+        libro.costo_cantos_pintados_edicion != null)
+    ) {
+      setCostoEsquinerosEdicion(
+        libro.costo_esquineros_edicion != null
+          ? String(libro.costo_esquineros_edicion)
+          : "",
+      );
+      setCostoCantosEdicion(
+        libro.costo_cantos_pintados_edicion != null
+          ? String(libro.costo_cantos_pintados_edicion)
+          : "",
+      );
+      costosEdicionInicializadosRef.current = true;
+    } else {
+      costosEdicionInicializadosRef.current = false;
+      if (parametros) {
+        aplicarCostosPorDefecto(parametros);
+      }
     }
     setImagenFile(null);
     setImagenPreviewUrl(null);
@@ -289,6 +308,14 @@ export default function LibroModal({ libro }: LibroModalProps) {
     formData.set("precio_usd", String(precioValorUsd));
     formData.set("oculto_catalogo", String(ocultoCatalogo));
     formData.set("edicion_especial", String(edicionEspecial));
+    formData.set(
+      "costo_esquineros_edicion",
+      String(edicionEspecial ? (costosEdicionEspecial?.esquineros ?? 0) : 0),
+    );
+    formData.set(
+      "costo_cantos_pintados_edicion",
+      String(edicionEspecial ? (costosEdicionEspecial?.cantosPintados ?? 0) : 0),
+    );
     formData.set("imagen_base", imagenBase.trim());
     formData.set("imagen_con_esquineros", imagenEsquineros.trim());
     formData.set("imagen_con_cantos", imagenCantos.trim());

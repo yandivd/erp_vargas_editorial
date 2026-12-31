@@ -17,6 +17,7 @@ import {
 type Props = {
   pedidoId: number;
   estadosParalelos: EstadoParaleloPedido[];
+  libroEdicionEspecial?: boolean;
 };
 
 type SolicitudProveedorParalelo = ProveedoresRequeridos & {
@@ -27,6 +28,7 @@ type SolicitudProveedorParalelo = ProveedoresRequeridos & {
 export default function PedidoEstadosParalelos({
   pedidoId,
   estadosParalelos,
+  libroEdicionEspecial = false,
 }: Props) {
   const router = useRouter();
   const [estado, setEstado] = useState("");
@@ -39,7 +41,9 @@ export default function PedidoEstadosParalelos({
 
   const activos = new Set(estadosParalelos.map((item) => item.nombre));
   const disponibles = ESTADOS_PARALELOS_PRODUCCION.filter(
-    (nombre) => !activos.has(nombre),
+    (nombre) =>
+      !activos.has(nombre) &&
+      (libroEdicionEspecial || nombre !== "Pendiente a Cantos Pintados"),
   );
 
   async function ejecutar(

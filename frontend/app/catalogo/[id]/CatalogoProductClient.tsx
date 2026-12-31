@@ -44,8 +44,9 @@ export default function CatalogoProductClient({ libro }: Props) {
     trackCatalogoEvento("view_libro", libro.id);
   }, [libro.id]);
 
-  const esquinerosHabilitados = acabadosConfig.esquineros;
-  const esquinerosStockBajo = Boolean(acabadosConfig.esquineros_stock_bajo);
+  const esEdicionEspecial = Boolean(libro.edicion_especial);
+  const esquinerosHabilitados = !esEdicionEspecial && acabadosConfig.esquineros;
+  const esquinerosStockBajo = !esEdicionEspecial && Boolean(acabadosConfig.esquineros_stock_bajo);
   const cantosPintadosSel = false;
   const esquinerosSel = esquinerosHabilitados && esquineros;
   const esquinerosEfectivos = esquinerosSel;
@@ -146,7 +147,7 @@ export default function CatalogoProductClient({ libro }: Props) {
               <div>
                 <BookImage
                   libro={libro}
-                  llevaEsquineros={esquinerosEfectivos}
+                  llevaEsquineros={esEdicionEspecial || esquinerosEfectivos}
                   llevaCantosTintados={false}
                   className="aspect-[3/4] w-full max-w-md rounded-xl"
                 />
@@ -172,6 +173,11 @@ export default function CatalogoProductClient({ libro }: Props) {
                 </div>
 
                 <div className="mt-5 space-y-3">
+                  {esEdicionEspecial ? (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                      Edición especial: incluye esquineros en el precio.
+                    </p>
+                  ) : null}
                   {(esquinerosHabilitados || esquinerosStockBajo) ? (
                   <button
                     type="button"
