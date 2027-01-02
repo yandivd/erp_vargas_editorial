@@ -147,7 +147,9 @@ export default function ShopBookCard({
           <div className="flex items-start justify-between gap-1 sm:gap-3">
             <div className="min-w-0">
               <h3 className={compact ? "line-clamp-2 text-[11px] font-bold leading-tight text-ink sm:text-sm" : "truncate text-lg font-bold text-ink"}>{libro.titulo}</h3>
-              {!compact ? <p className="truncate text-sm text-muted">{libro.autor || "Autor desconocido"}</p> : null}
+              <p className={compact ? "truncate text-[10px] leading-tight text-muted sm:text-[11px]" : "truncate text-sm text-muted"}>
+                {libro.autor || "Autor desconocido"}
+              </p>
             </div>
             {!compact && !libro.disponible ? (
               <span className="shrink-0 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">

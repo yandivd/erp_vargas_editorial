@@ -3016,7 +3016,7 @@ class PedidoViewSetV1(viewsets.ModelViewSet):
                 'total': len(confirmados),
                 'confirmados': [
                     _datos_mensaje_confirmacion(pedido)
-                    for pedido, _resultado_pago in confirmados
+                    for pedido, _resultado_pago, _bono_aplicado in confirmados
                 ],
             },
         })
