@@ -1291,7 +1291,7 @@ class ServicioPedido:
             notas=notas
         )
 
-        if desde_por_confirmar:
+        if desde_por_confirmar and Decimal(str(pedido.bono_fidelidad_aplicado or 0)) <= 0:
             ServicioFidelidad.registrar_compra(pedido)
 
         # Acciones automáticas

@@ -5,8 +5,10 @@ from unittest.mock import patch
 from clientes.models import Cliente, EventoFidelidad, TarjetaFidelidad
 from clientes.services import ServicioFidelidad
 from core.models import Parametro
+from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 from pedidos.models import Book, Estado, Pedido
 from pedidos.services import ServicioPedido
@@ -155,3 +157,52 @@ class ConfirmarPedidoWebFidelidadTests(TestCase):
 
         tarjeta = TarjetaFidelidad.objects.get(cliente=cliente)
         self.assertEqual(tarjeta.sellos, 1)
+
+    def test_confirmar_con_bono_aplicado_no_regenera_bono(self):
+        cliente = Cliente.objects.create(nombre='Cliente con bono', telefono='5350000003')
+        TarjetaFidelidad.objects.create(
+            cliente=cliente,
+            sellos=1,
+            bono_saldo=Decimal('5000'),
+        )
+        pedido = self._pedido(cliente)
+        pedido.bono_fidelidad_aplicado = Decimal('5000')
+        pedido.save(update_fields=['bono_fidelidad_aplicado'])
+        ServicioFidelidad.aplicar_bono(cliente, Decimal('5000'), pedido=pedido)
+
+        ServicioPedido.cambiar_estado(
+            pedido,
+            'Pendiente a impresión',
+            usuario='test',
+        )
+
+        tarjeta = cliente.tarjeta_fidelidad
+        tarjeta.refresh_from_db()
+        self.assertEqual(tarjeta.sellos, 1)
+        self.assertEqual(tarjeta.bono_saldo, Decimal('0'))
+        self.assertEqual(
+            EventoFidelidad.objects.filter(
+                tarjeta=tarjeta,
+                tipo=EventoFidelidad.Tipo.OTORGAMIENTO,
+            ).count(),
+            0,
+        )
+
+    def test_confirmar_masivo_api_devuelve_confirmados(self):
+        cliente = Cliente.objects.create(nombre='Cliente masivo', telefono='5350000004')
+        pedido = self._pedido(cliente)
+        user = User.objects.create_superuser('admin_masivo', 'admin@test.com', 'pass')
+        client = APIClient()
+        client.force_authenticate(user=user)
+
+        response = client.post(
+            '/api/v1/pedidos/confirmar-masivo/',
+            {'pedido_ids': [pedido.id], 'metodo': 'EFECTIVO'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['data']['total'], 1)
+        self.assertEqual(response.data['data']['confirmados'][0]['pedido_id'], pedido.id)
+        pedido.refresh_from_db()
+        self.assertEqual(pedido.estado.nombre, 'Pendiente a impresión')
